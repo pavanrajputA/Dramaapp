@@ -7,8 +7,8 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @drama/${APP:-web}",
-    "start": "npm run start -w @drama/${APP:-web}",
+    "build": "node scripts/railway.mjs build",
+    "start": "node scripts/railway.mjs start",
     "mobile": "npm run start -w apps/mobile",
     "web": "npm run dev -w apps/web",
     "admin": "npm run dev -w apps/admin",
