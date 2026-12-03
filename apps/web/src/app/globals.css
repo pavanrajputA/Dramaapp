@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+/* Design tokens from the MVP design canvas (web uses a slightly deeper background). */
+@theme {
+  --color-bg: #120E17;
+  --color-surface: #1E1826;
+  --color-surface-2: #2E2138;
+  --color-line: #2E2738;
+  --color-line-strong: #4A4256;
+  --color-cta: #D6336C;
+  --color-cta-hover: #C02A5F;
+  --color-coin: #F6B940;
+  --color-coin-ink: #3A2400;
+  --color-success: #3DD68C;
+  --color-success-bg: #1F3D30;
+  --color-danger: #FF7A99;
+  --color-soft: #EDE4F3;
+  --color-muted: #CFC7DA;
+  --color-faint: #A59DB2;
+
+  --font-heading: var(--font-poppins), var(--font-mukta), system-ui, sans-serif;
+  --font-body: var(--font-mukta), system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-bg);
+  color: #fff;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Devanagari needs a little more line height so matras are not clipped. */
+html[lang="hi"] body {
+  line-height: 1.6;
+}
+
+a:hover {
+  color: var(--color-coin);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-coin);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Hide scrollbars on horizontal shelves but keep them scrollable. */
+.shelf {
+  scrollbar-width: none;
+}
+.shelf::-webkit-scrollbar {
+  display: none;
+}

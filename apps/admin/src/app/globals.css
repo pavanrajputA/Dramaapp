@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* Admin theme (light) from the design canvas. */
+@theme inline {
+  --color-page: #f5f4f7;
+  --color-card: #ffffff;
+  --color-line: #e4e0ea;
+  --color-line-soft: #f0edf3;
+  --color-field: #cfcad6;
+  --color-ink: #1d1a22;
+  --color-muted: #6b6475;
+  --color-muted-2: #4e4858;
+  --color-accent: #9e1f4f;
+  --color-accent-dark: #7a163c;
+  --color-side: #1d1a22;
+  --color-side-active: #3a3442;
+  --color-side-text: #d9d4e0;
+  --font-sans: var(--font-inter);
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 3px solid #9e1f4f;
+  outline-offset: 2px;
+}

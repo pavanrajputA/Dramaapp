@@ -1,0 +1,12 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "buildCommand": "npm run build -w @drama/admin",
+    "watchPatterns": ["apps/admin/**", "packages/shared/**", "package-lock.json"]
+  },
+  "deploy": {
+    "startCommand": "npm run start -w @drama/admin",
+    "healthcheckPath": "/",
+    "restartPolicyType": "ON_FAILURE"
+  }
+}
