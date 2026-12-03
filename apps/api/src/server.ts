@@ -9,7 +9,9 @@ await migrate();
 if (process.env.SEED_DEMO === '1') await seed();
 
 const port = Number(process.env.PORT ?? 4000);
-const server = serve({ fetch: app.fetch, port }, (info) => console.log(`api listening on :${info.port}`));
+// Listen on all IPv4 interfaces like Next.js does; Railway's proxy connects over IPv4.
+const hostname = process.env.HOST ?? '0.0.0.0';
+const server = serve({ fetch: app.fetch, port, hostname }, (info) => console.log(`api listening on ${hostname}:${info.port}`));
 
 const stop = async () => {
   server.close();
