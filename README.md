@@ -5,6 +5,7 @@
 | `apps/mobile` | iOS + Android app | Expo SDK 58 / React Native, Expo Router | `npm run mobile` |
 | `apps/web` | Website (watch, Stripe paywall, sign-in) | Next.js 16, Tailwind 4 | `npm run web` → http://localhost:3000 |
 | `apps/admin` | Admin panel (series, Mux uploads, prices, coin ledger) | Next.js 16, Tailwind 4 | `npm run admin` → http://localhost:3001 |
+| `apps/api` | API for all three apps (auth, wallet, unlocks, admin) | Node + Hono, Railway Postgres | `npm run dev -w @drama/api` → http://localhost:4000 |
 | `packages/shared` | Types, series catalog (mock), money rules, genre labels | TypeScript source | used by all three |
 
 ```sh
@@ -15,13 +16,13 @@ npm run test         # mobile tests (money rules + screen flows)
 
 ## Status
 
-All three apps are **UI with mock data**. Nothing talks to a real backend yet:
+The API (`apps/api`) is built and tested against Postgres (see `apps/api/README.md`). The three apps still use their mock stores and are switched to the API next:
 
 - Mobile: `apps/mobile/src/services/api.ts` (mock server in AsyncStorage)
 - Web: `apps/web/src/lib/store.ts` (localStorage). The Stripe checkout is a demo dialog.
 - Admin: `apps/admin/src/lib/store.ts` (localStorage)
 
-Next step: Supabase (tables, unlock/ledger RPCs, auth), then RevenueCat (mobile), Stripe Checkout + webhooks (web), Mux uploads (admin), ads (mobile).
+Next step: point the apps at the API, then RevenueCat (mobile), Stripe Checkout + webhooks (web), Mux uploads (admin), ads (mobile), SMS for OTP.
 
 ## Rules
 

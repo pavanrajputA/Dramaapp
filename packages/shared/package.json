@@ -2,6 +2,7 @@
   "name": "@drama/shared",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "description": "Types, catalog (mock), money rules and shared labels used by mobile, web and admin.",
   "main": "src/index.ts",
   "types": "src/index.ts",
