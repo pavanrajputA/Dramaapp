@@ -5,12 +5,13 @@
  */
 const URL = process.env.API_TEST_URL;
 const d = URL ? describe : describe.skip;
+jest.setTimeout(30000); // several round trips per test; production is slower than localhost
 
-/** The React Native Jest preset replaces fetch with a stub; use a tiny real one over node:http. */
+/** The React Native Jest preset replaces fetch with a stub; use a tiny real one over node:http(s). */
 function nodeFetch(input: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
   type Res = { statusCode?: number; on: (ev: string, cb: (chunk?: unknown) => void) => void };
   type Req = { on: (ev: string, cb: (e: unknown) => void) => void; write: (b: string) => void; end: () => void };
-  const http = jest.requireActual('http') as { request: (url: string, o: object, cb: (res: Res) => void) => Req };
+  const http = jest.requireActual(input.startsWith('https:') ? 'https' : 'http') as { request: (url: string, o: object, cb: (res: Res) => void) => Req };
   return new Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>((resolve, reject) => {
     const req = http.request(input, { method: init.method ?? 'GET', headers: init.headers }, (res) => {
       let raw = '';
