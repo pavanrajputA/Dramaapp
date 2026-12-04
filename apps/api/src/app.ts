@@ -87,11 +87,14 @@ app.post('/v1/auth/otp/verify', optionalUser, async (c) => {
 
 /** Guest → account merge: move coins (as ledger lines), unlocks, follows and progress. */
 async function mergeGuest(tx: Tx, guestId: string, memberId: string) {
-  const [{ b }] = await tx<{ b: number }[]>`select coalesce(sum(delta), 0)::int as b from coin_ledger where user_id = ${guestId}`;
-  if (b !== 0) {
-    await tx`insert into coin_ledger (user_id, delta, reason, ref) values (${guestId}, ${-b}, 'merge', ${memberId})`;
-    await tx`insert into coin_ledger (user_id, delta, reason, ref) values (${memberId}, ${b}, 'merge', ${guestId})`;
-  }
+  const [{ b, welcome }] = await tx<{ b: number; welcome: number }[]>`
+    select coalesce(sum(delta), 0)::int as b, coalesce(sum(delta) filter (where reason = 'welcome'), 0)::int as welcome
+    from coin_ledger where user_id = ${guestId}`;
+  // The account already had its welcome bonus: the guest's one is not carried over, otherwise
+  // "sign out → new guest → sign in" would mint 50 coins every time. Purchased/earned coins move.
+  const carry = Math.max(0, b - welcome);
+  if (b !== 0) await tx`insert into coin_ledger (user_id, delta, reason, ref) values (${guestId}, ${-b}, 'merge', ${memberId})`;
+  if (carry > 0) await tx`insert into coin_ledger (user_id, delta, reason, ref) values (${memberId}, ${carry}, 'merge', ${guestId})`;
   await tx`insert into unlocks (user_id, episode_id, source, created_at) select ${memberId}, episode_id, source, created_at from unlocks where user_id = ${guestId} on conflict do nothing`;
   await tx`insert into follows (user_id, series_id) select ${memberId}, series_id from follows where user_id = ${guestId} on conflict do nothing`;
   await tx`insert into progress (user_id, series_id, episode, position_sec, updated_at)
@@ -116,13 +119,13 @@ const toSeries = (s: SeriesRow) => ({
 const SERIES_COLS = sql`s.*, (select count(*)::int from episodes e where e.series_id = s.id) as episode_count`;
 
 app.get('/v1/catalog', async (c) => {
-  const rows = await sql<SeriesRow[]>`select ${SERIES_COLS} from series s where s.status = 'live' order by s.featured desc, s.trending_rank nulls last, s.created_at`;
+  const rows = await sql<SeriesRow[]>`select ${SERIES_COLS} from series s where (s.status = 'live' or (s.status = 'scheduled' and s.publish_at <= now())) order by s.featured desc, s.trending_rank nulls last, s.created_at`;
   return c.json({ series: rows.map(toSeries) });
 });
 
 /** Series + episodes. `videoUrl` is only returned for episodes this viewer may watch. */
 app.get('/v1/series/:id', optionalUser, async (c) => {
-  const [s] = await sql<SeriesRow[]>`select ${SERIES_COLS} from series s where s.id = ${c.req.param('id')} and s.status = 'live'`;
+  const [s] = await sql<SeriesRow[]>`select ${SERIES_COLS} from series s where s.id = ${c.req.param('id')} and (s.status = 'live' or (s.status = 'scheduled' and s.publish_at <= now()))`;
   if (!s) return c.json({ error: 'NOT_FOUND' }, 404);
   const userId = c.get('optionalUserId');
   const eps = await sql<{ id: string; number: number; title_en: string; title_hi: string; duration_sec: number; video_url: string | null }[]>`
@@ -236,7 +239,28 @@ const SeriesPatch = z.object({
   genres: z.array(z.enum(['family', 'romance', 'revenge', 'wedding', 'drama'])),
   free_episodes: z.number().int().min(0), coin_price: z.number().int().min(0),
   status: z.enum(['draft', 'scheduled', 'live']), publish_at: z.string().datetime().nullable(), featured: z.boolean(),
+  poster_color: z.string().regex(/^#[0-9a-fA-F]{6}$/), is_new: z.boolean(),
 }).partial();
+
+admin.get('/series/:id', async (c) => {
+  const [s] = await sql`select s.*, (select count(*)::int from episodes e where e.series_id = s.id) as episode_count from series s where s.id = ${c.req.param('id')}`;
+  if (!s) return c.json({ error: 'NOT_FOUND' }, 404);
+  const episodes = await sql`select id, number, title_en, title_hi, duration_sec, mux_status, mux_asset_id, video_url from episodes where series_id = ${s.id} order by number`;
+  return c.json({ series: s, episodes });
+});
+
+const slug = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+admin.post('/series', async (c) => {
+  const b = await body(c, SeriesPatch.required({ title_en: true, title_hi: true }));
+  const base = slug(b.title_en) || 'series';
+  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from series where id = ${base} or id like ${base + '-%'}`;
+  const id = n ? `${base}-${n + 1}` : base;
+  const row = { id, status: 'draft', ...b };
+  const [created] = await sql`insert into series ${sql(row)} returning *`;
+  await sql`insert into admin_audit (actor, action, target, detail) values (${c.get('adminEmail')}, 'create_series', ${id}, ${sql.json(b)})`;
+  return c.json({ series: created }, 201);
+});
 
 admin.put('/series/:id', async (c) => {
   const patch = await body(c, SeriesPatch);

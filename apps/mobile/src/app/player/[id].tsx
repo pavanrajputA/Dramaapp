@@ -1,12 +1,11 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, Share, StyleSheet, View, type ListViewToken as ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Poster } from '@/components/Poster';
 import { BackButton, Button, RailButton, T } from '@/components/ui';
 import { VideoSurface } from '@/components/VideoSurface';
-import { buildEpisodes } from '@/data/mock';
 import type { Episode, Series } from '@/data/types';
 import { formatTime, openPaywall } from '@/navigation';
 import * as api from '@/services/api';
@@ -17,10 +16,22 @@ import { colors } from '@/theme';
 export default function PlayerScreen() {
   const { id, ep } = useLocalSearchParams<{ id: string; ep?: string }>();
   const series = api.getSeriesSync(id);
-  const episodes = useMemo(() => (series ? buildEpisodes(series) : []), [series]);
-  const startIndex = Math.max(0, Math.min(episodes.length - 1, Number(ep ?? 1) - 1));
-
   const { wallet, progress } = useApp();
+
+  // Episodes come from the API for this viewer: locked ones have no video URL.
+  // Re-load after an unlock / VIP so the new video URLs arrive.
+  const [episodes, setEpisodes] = useState<api.EpisodeView[]>([]);
+  const unlockKey = `${wallet?.vipPlan}|${wallet?.unlocked.length}`;
+  useEffect(() => {
+    let live = true;
+    api.getEpisodes(id).then((e) => live && setEpisodes(e), () => {});
+    return () => {
+      live = false;
+    };
+  }, [id, unlockKey]);
+  const count = episodes.length || series?.episodeCount || 1;
+  const startIndex = Math.max(0, Math.min(count - 1, Number(ep ?? 1) - 1));
+
   const [height, setHeight] = useState(0);
   const [active, setActive] = useState(startIndex);
   const [focused, setFocused] = useState(true);
@@ -75,7 +86,7 @@ export default function PlayerScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      {height > 0 && (
+      {height > 0 && episodes.length > 0 && (
         <FlatList
           ref={listRef}
           data={episodes}

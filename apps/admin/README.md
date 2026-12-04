@@ -1,10 +1,10 @@
 # Admin panel (`@drama/admin`)
 
-Next.js 16 app for the content and support team: publish series, set prices, and grant or remove user coins.
+Next.js 16 app for the content and support team: publish series, set prices, and grant or remove user coins. All data comes from the API (`apps/api`).
 
 ## Run
 
-From the repo root:
+From the repo root (start the API first, see `apps/api/README.md`):
 
 ```sh
 npm run admin          # http://localhost:3001
@@ -12,20 +12,25 @@ npm run typecheck -w @drama/admin
 npm run build -w @drama/admin
 ```
 
-## Pages
+API address: `NEXT_PUBLIC_API_URL` (put it in `apps/admin/.env.local`, e.g. `http://localhost:4000`). If it is not set, the build uses the production API `https://dramaapp-production-9d9d3bce.up.railway.app` – so the Railway admin service needs no extra variable. The value is baked in at build time.
 
-| Route | What |
+## Login
+
+`/login` posts to `POST /v1/admin/login`. The account is the API's `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars (one admin for now). The 12-hour token is kept in this browser's localStorage; when it expires (any 401) you are sent back to the login page. Every other page requires it.
+
+## Pages – what is real
+
+| Route | Data |
 |---|---|
-| `/` | Series list with status filters (Live / Scheduled / Draft) |
-| `/series/[id]`, `/series/new` | Edit details (EN + HI), price, free episodes, schedule (IST), Mux episode status |
-| `/users` | Look up a user, see balance, grant or remove coins with a required reason, append-only ledger |
-| `/activity` | Log of every admin action; "Reset demo data" |
-| `/prices` | Coin packs, VIP plans, free-coin rules (read-only, from `@drama/shared`) |
+| `/` | Series list from `GET /v1/admin/series` (status filters, episodes ready / total) |
+| `/series/new` | Creates a draft via `POST /v1/admin/series`, then opens it |
+| `/series/[id]` | Loads `GET /v1/admin/series/:id`; Save draft / Schedule publish / Publish now → `PUT` (status + publish time in IST). Episodes and their Mux status come from the database |
+| `/users` | Search `GET /v1/admin/users?q=` (phone or user ID), open a user (`GET /users/:id`), grant/remove coins with a required reason (`POST /users/:id/adjust`) – each change is a new ledger line, never an edit |
+| `/activity` | Server audit log `GET /v1/admin/audit` (logins, coin changes, series changes) |
+| `/prices` | Coin packs, VIP plans, free-coin rules from `@drama/shared` – **read-only for now** |
 
-## What is mock right now
+## Still to do
 
-- All data comes from `@drama/shared` (catalog, packs, economy) plus `src/lib/mock.ts` (status, schedule, Mux states, one demo user + ledger).
-- Edits are saved in **this browser's localStorage** (`src/lib/store.ts`). Nothing reaches a server.
-- No login yet. Poster upload and the Mux drop-zone are UI only.
-
-Later this becomes Supabase (admin auth + roles, `series`, `episodes`, `coin_ledger` as an append-only table, `admin_log`) and Mux direct uploads.
+- Mux upload (drop zone is UI only) and poster image upload (placeholder colours for now).
+- Automatic go-live at the scheduled time (scheduled series stay hidden until "Publish now").
+- Editing prices/packs; multiple admin accounts and 2FA.

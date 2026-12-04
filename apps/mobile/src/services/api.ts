@@ -1,294 +1,277 @@
 /**
- * API seam for the app.
+ * API client for apps/api. Screens import this module as `api`; the function names match the
+ * old mock (still in mockServer.ts, used by the screen tests) so the UI did not have to change.
  *
- * Everything the UI needs from the backend goes through this file. Right now it
- * talks to an in-memory mock "server" (persisted in AsyncStorage) that follows
- * the brief's money rules, so screens behave realistically. When Supabase /
- * RevenueCat / AdMob are wired up, replace the bodies here and keep the
- * signatures; screens should not need to change.
+ * Money rules run on the server. The app keeps a token (guest or member) in AsyncStorage and
+ * mirrors the wallet from GET /v1/me after every change.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { COIN_PACKS, ECONOMY, SERIES, VIP_PLANS, buildEpisodes } from '@/data/mock';
-import type { Episode, FeedItem, Progress, Series, User, VipPlan } from '@/data/types';
+import { COIN_PACKS, ECONOMY, SERIES, VIP_PLANS, bundlePrice as sharedBundlePrice, episodeId as sharedEpisodeId } from '@drama/shared';
+import type { Episode, FeedItem, Lang, Progress, Series, User, VipPlan } from '@/data/types';
 
-const DB_KEY = 'mock-db-v1';
-const latency = (ms = 350) => new Promise((r) => setTimeout(r, ms));
-const today = () => new Date().toISOString().slice(0, 10);
+/** Simulator/dev: EXPO_PUBLIC_API_URL=http://localhost:4000. Builds without it use production. */
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'https://dramaapp-production-9d9d3bce.up.railway.app').replace(/\/$/, '');
+const TOKEN_KEY = 'drama-token';
 
-export type LedgerEntry = {
-  id: string;
-  at: number;
-  delta: number;
-  reason: 'welcome' | 'checkin' | 'ad' | 'task' | 'purchase' | 'unlock' | 'unlock_bundle' | 'refund' | 'admin';
-  ref?: string;
-};
+export class ApiError extends Error {
+  constructor(public code: 'INSUFFICIENT_COINS' | 'AD_LIMIT' | 'ALREADY_CLAIMED' | 'BAD_OTP' | 'NOT_FOUND' | 'NETWORK' | 'SERVER', public status = 0) {
+    super(code);
+  }
+}
 
 export type Wallet = {
   balance: number;
   vipPlan: VipPlan['id'] | null;
   vipRenewsAt: number | null;
-  unlocked: string[]; // episode ids
+  unlocked: string[];
   adsToday: number;
-  adsDate: string;
+  /** Server's "today" in India time (YYYY-MM-DD); check-in and the ad cap reset at IST midnight. */
+  today: string;
   checkInStreak: number;
   lastCheckIn: string | null;
   tasks: { welcome: boolean; notifications: boolean; follow: boolean };
 };
 
-type Db = {
-  wallet: Wallet;
-  ledger: LedgerEntry[]; // append-only
-  user: User | null;
-  progress: Record<string, Progress>;
-  following: string[];
+type MeResponse = {
+  user: { id: string; kind: 'guest' | 'member'; name: string | null; phone: string | null; lang: Lang };
+  wallet: Omit<Wallet, 'vipRenewsAt'> & {
+    vipRenewsAt: string | null;
+    following: string[];
+    progress: Record<string, { episode: number; positionSec: number; updatedAt: string }>;
+  };
 };
 
-const emptyDb = (): Db => ({
-  wallet: {
-    balance: 0,
-    vipPlan: null,
-    vipRenewsAt: null,
-    unlocked: [],
-    adsToday: 0,
-    adsDate: today(),
-    checkInStreak: 0,
-    lastCheckIn: null,
-    tasks: { welcome: false, notifications: false, follow: false },
-  },
-  ledger: [],
-  user: null,
-  progress: {},
-  following: [],
-});
+// ---------- HTTP ----------
 
-let db: Db | null = null;
-
-async function load(): Promise<Db> {
-  if (db) return db;
-  const raw = await AsyncStorage.getItem(DB_KEY);
-  db = raw ? { ...emptyDb(), ...JSON.parse(raw) } : emptyDb();
-  if (db!.wallet.adsDate !== today()) db!.wallet = { ...db!.wallet, adsToday: 0, adsDate: today() };
-  return db!;
+let token: string | null = null;
+async function getToken() {
+  if (token === null) token = await AsyncStorage.getItem(TOKEN_KEY);
+  return token;
 }
-async function save() {
-  if (db) await AsyncStorage.setItem(DB_KEY, JSON.stringify(db));
-}
-function credit(d: Db, delta: number, reason: LedgerEntry['reason'], ref?: string) {
-  d.ledger.push({ id: `${Date.now()}-${d.ledger.length}`, at: Date.now(), delta, reason, ref });
-  d.wallet.balance += delta;
+async function setToken(t: string | null) {
+  token = t;
+  if (t) await AsyncStorage.setItem(TOKEN_KEY, t);
+  else await AsyncStorage.removeItem(TOKEN_KEY);
 }
 
-export class ApiError extends Error {
-  constructor(public code: 'INSUFFICIENT_COINS' | 'AD_LIMIT' | 'ALREADY_CLAIMED' | 'BAD_OTP' | 'NOT_FOUND') {
-    super(code);
+async function http<T>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const t = opts.auth === false ? null : await getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/v1${path}`, {
+      method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
+      headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError('NETWORK');
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    const known = ['INSUFFICIENT_COINS', 'AD_LIMIT', 'ALREADY_CLAIMED', 'BAD_OTP', 'NOT_FOUND'];
+    throw new ApiError((known.includes(data.error ?? '') ? data.error : res.status === 404 ? 'NOT_FOUND' : 'SERVER') as ApiError['code'], res.status);
+  }
+  return data as T;
+}
+
+async function ensureGuest(lang: Lang = 'en') {
+  if (await getToken()) return;
+  const { token: t } = await http<{ token: string }>('/auth/guest', { body: { lang }, auth: false });
+  await setToken(t);
+}
+
+/** Authenticated call; a revoked/expired token is replaced by a new guest once. */
+async function authed<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  await ensureGuest();
+  try {
+    return await http<T>(path, opts);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      await setToken(null);
+      await ensureGuest();
+      return http<T>(path, opts);
+    }
+    throw e;
   }
 }
 
 // ---------- Catalog ----------
 
-export async function getFeed(): Promise<FeedItem[]> {
-  await latency(150);
-  return SERIES.map((series, i) => ({ kind: i === 0 ? 'episode1' : 'trailer', series }));
-}
+/** Last catalog from the API; starts with the bundled one so screens can render offline/instantly. */
+const catalog = new Map<string, Series>(SERIES.map((s) => [s.id, s]));
+let catalogOrder: string[] = SERIES.map((s) => s.id);
 
 export async function getSeriesList(): Promise<Series[]> {
-  await latency(150);
-  return SERIES;
+  try {
+    const { series } = await http<{ series: Series[] }>('/catalog', { auth: false });
+    series.forEach((s) => catalog.set(s.id, s));
+    catalogOrder = series.map((s) => s.id);
+  } catch {
+    /* keep the cached catalog */
+  }
+  return catalogOrder.map((id) => catalog.get(id)!).filter(Boolean);
+}
+
+export async function getFeed(): Promise<FeedItem[]> {
+  const list = await getSeriesList();
+  return list.map((series, i) => ({ kind: i === 0 ? 'episode1' : 'trailer', series }));
 }
 
 export function getSeriesSync(id: string): Series | undefined {
-  return SERIES.find((s) => s.id === id);
+  return catalog.get(id);
 }
 
-export async function getEpisodes(seriesId: string): Promise<Episode[]> {
-  const s = getSeriesSync(seriesId);
-  if (!s) throw new ApiError('NOT_FOUND');
-  return buildEpisodes(s);
+export type EpisodeView = Episode & { locked: boolean };
+
+/** Episodes for this viewer. Locked episodes come back without a video URL (server decides). */
+export async function getEpisodes(seriesId: string): Promise<EpisodeView[]> {
+  const r = await authed<{ series: Series; episodes: (Omit<EpisodeView, 'seriesId'>)[] }>(`/series/${seriesId}`);
+  catalog.set(r.series.id, r.series);
+  return r.episodes.map((e) => ({ ...e, seriesId }));
 }
 
 export async function searchSeries(q: string): Promise<Series[]> {
   const n = q.trim().toLowerCase();
-  if (!n) return SERIES;
-  return SERIES.filter((s) => s.title.en.toLowerCase().includes(n) || s.title.hi.includes(q.trim()));
+  const list = catalogOrder.map((id) => catalog.get(id)!).filter(Boolean);
+  if (!n) return list;
+  return list.filter((s) => s.title.en.toLowerCase().includes(n) || s.title.hi.includes(q.trim()));
 }
 
 export const coinPacks = () => COIN_PACKS;
 export const vipPlans = () => VIP_PLANS;
 
-// ---------- Wallet & unlocks ----------
+// ---------- Wallet ----------
+
+export const episodeId = sharedEpisodeId;
+export const bundlePrice = sharedBundlePrice;
+
+/** Draws lock icons only; the server re-checks on every unlock and video request. */
+export function isEpisodeOpen(wallet: Wallet, series: Series, n: number) {
+  return n <= series.freeEpisodes || !!wallet.vipPlan || wallet.unlocked.includes(episodeId(series.id, n));
+}
+
+const toWallet = (w: MeResponse['wallet']): Wallet => ({
+  balance: w.balance,
+  vipPlan: w.vipPlan,
+  vipRenewsAt: w.vipRenewsAt ? Date.parse(w.vipRenewsAt) : null,
+  unlocked: w.unlocked,
+  adsToday: w.adsToday,
+  today: w.today,
+  checkInStreak: w.checkInStreak,
+  lastCheckIn: w.lastCheckIn,
+  tasks: w.tasks,
+});
 
 export async function getState() {
-  const d = await load();
-  return { wallet: d.wallet, user: d.user, progress: d.progress, following: d.following, ledger: d.ledger };
+  const me = await authed<MeResponse>('/me');
+  const w = me.wallet;
+  const user: User | null =
+    me.user.kind === 'member' ? { id: me.user.id, name: me.user.name ?? 'Member', phone: me.user.phone ?? undefined, provider: 'phone' } : null;
+  const progress: Record<string, Progress> = Object.fromEntries(
+    Object.entries(w.progress).map(([seriesId, p]) => [seriesId, { seriesId, episode: p.episode, positionSec: p.positionSec, updatedAt: Date.parse(p.updatedAt) }]),
+  );
+  return { wallet: toWallet(w), user, progress, following: w.following };
 }
 
-// Money rules are shared with web/admin.
-export { bundlePrice, episodeId, isEpisodeOpen } from '@drama/shared';
-import { bundlePrice, episodeId } from '@drama/shared';
+const wallet = async () => (await getState()).wallet;
 
-/** First-launch welcome bonus (server grants once per device/user). */
+/** The welcome bonus is granted by the server when the guest account is created. */
 export async function claimWelcome() {
-  const d = await load();
-  if (!d.wallet.tasks.welcome) {
-    credit(d, ECONOMY.welcomeBonus, 'welcome');
-    d.wallet.tasks.welcome = true;
-    await save();
-  }
-  return d.wallet;
+  return wallet();
 }
 
-/** Unlock one episode in a single transaction (server: unique user+episode). */
 export async function unlockEpisode(series: Series, n: number) {
-  await latency();
-  const d = await load();
-  const id = episodeId(series.id, n);
-  if (d.wallet.unlocked.includes(id)) return d.wallet;
-  if (d.wallet.balance < series.coinPrice) throw new ApiError('INSUFFICIENT_COINS');
-  credit(d, -series.coinPrice, 'unlock', id);
-  d.wallet.unlocked = [...d.wallet.unlocked, id];
-  await save();
-  return d.wallet;
+  await authed('/me/unlock', { body: { seriesId: series.id, episode: n } });
+  return wallet();
 }
 
-
-/** "Next 10" at 10% off, starting from episode `from`. */
 export async function unlockBundle(series: Series, from: number) {
-  await latency();
-  const d = await load();
-  const price = bundlePrice(series);
-  if (d.wallet.balance < price) throw new ApiError('INSUFFICIENT_COINS');
-  const ids = Array.from({ length: ECONOMY.bundleSize }, (_, i) => from + i)
-    .filter((n) => n <= series.episodeCount)
-    .map((n) => episodeId(series.id, n));
-  credit(d, -price, 'unlock_bundle', ids.join(','));
-  d.wallet.unlocked = Array.from(new Set([...d.wallet.unlocked, ...ids]));
-  await save();
-  return d.wallet;
+  await authed('/me/unlock/bundle', { body: { seriesId: series.id, from } });
+  return wallet();
 }
 
-// ---------- Purchases (RevenueCat later) ----------
+// ---------- Purchases (RevenueCat later: the store webhook credits the server) ----------
 
 export async function purchaseCoins(packId: string) {
-  await latency(900);
-  const pack = COIN_PACKS.find((p) => p.id === packId);
-  if (!pack) throw new ApiError('NOT_FOUND');
-  const d = await load();
-  credit(d, pack.coins, 'purchase', `mock-txn-${Date.now()}`);
-  await save();
-  return { wallet: d.wallet, added: pack.coins };
+  const r = await authed<{ credited: number }>('/me/dev/purchase', { body: { packId } });
+  return { wallet: await wallet(), added: r.credited };
 }
 
 export async function purchaseVip(planId: VipPlan['id']) {
-  await latency(900);
-  const d = await load();
-  const days = planId === 'vip_weekly' ? 7 : 30;
-  d.wallet.vipPlan = planId;
-  d.wallet.vipRenewsAt = Date.now() + days * 86400000;
-  await save();
-  return d.wallet;
+  await authed('/me/dev/purchase', { body: { plan: planId } });
+  return wallet();
 }
 
 export async function restorePurchases() {
-  await latency(900);
-  return (await load()).wallet;
+  return wallet();
 }
 
 // ---------- Free coins ----------
 
 export async function checkIn() {
-  await latency();
-  const d = await load();
-  if (d.wallet.lastCheckIn === today()) throw new ApiError('ALREADY_CLAIMED');
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  const streak = d.wallet.lastCheckIn === yesterday ? (d.wallet.checkInStreak % 7) + 1 : 1;
-  credit(d, ECONOMY.checkInRewards[streak - 1], 'checkin');
-  d.wallet.checkInStreak = streak;
-  d.wallet.lastCheckIn = today();
-  await save();
-  return d.wallet;
+  await authed('/me/checkin', { body: {} });
+  return wallet();
 }
 
-/**
- * Rewarded ad. In production the reward is granted ONLY by the ad network's
- * signed server-to-server callback; the app just polls for confirmation.
- * If `unlock` is passed, the reward unlocks that episode instead of giving coins.
- */
+/** Rewarded ad. Production: the ad network's signed server callback; demo: the API's dev endpoint. */
 export async function confirmAdReward(unlock?: { series: Series; n: number }) {
-  await latency(1800);
-  const d = await load();
-  if (d.wallet.adsToday >= ECONOMY.adsPerDay) throw new ApiError('AD_LIMIT');
-  d.wallet.adsToday += 1;
-  if (unlock) {
-    const id = episodeId(unlock.series.id, unlock.n);
-    d.wallet.unlocked = Array.from(new Set([...d.wallet.unlocked, id]));
-    d.ledger.push({ id: `${Date.now()}`, at: Date.now(), delta: 0, reason: 'ad', ref: id });
-  } else {
-    credit(d, ECONOMY.adReward, 'ad');
-  }
-  await save();
-  return d.wallet;
+  await authed('/me/dev/ad', { body: unlock ? { seriesId: unlock.series.id, episode: unlock.n } : {} });
+  return wallet();
 }
 
 export async function claimTask(task: 'notifications' | 'follow') {
-  const d = await load();
-  if (d.wallet.tasks[task]) throw new ApiError('ALREADY_CLAIMED');
-  credit(d, task === 'notifications' ? ECONOMY.notificationsReward : ECONOMY.followReward, 'task', task);
-  d.wallet.tasks = { ...d.wallet.tasks, [task]: true };
-  await save();
-  return d.wallet;
+  await authed(`/me/tasks/${task}`, { body: {} });
+  return wallet();
 }
 
 export async function toggleFollow(seriesId: string) {
-  const d = await load();
-  d.following = d.following.includes(seriesId) ? d.following.filter((x) => x !== seriesId) : [...d.following, seriesId];
-  await save();
-  return d.following;
+  await authed(`/me/follow/${seriesId}`, { body: {} });
+  return (await getState()).following;
 }
 
 // ---------- Progress ----------
 
 export async function saveProgress(p: Omit<Progress, 'updatedAt'>) {
-  const d = await load();
-  d.progress[p.seriesId] = { ...p, updatedAt: Date.now() };
-  await save();
-  return d.progress;
+  await authed('/me/progress', { method: 'PUT', body: { seriesId: p.seriesId, episode: p.episode, positionSec: Math.floor(p.positionSec) } });
+  return (await getState()).progress;
 }
 
-// ---------- Auth (Apple / Google / phone OTP, guest merge) ----------
+// ---------- Auth ----------
 
-export async function signIn(provider: User['provider'], phone?: string) {
-  await latency(700);
-  const d = await load();
-  // Server merges the guest wallet into the account here.
-  d.user = { id: 'user-1', name: 'Sunita Sharma', phone, provider };
-  await save();
-  return d.user;
+/** Apple / Google need their OAuth apps (client accounts) first. */
+export async function signIn(_provider: User['provider'], _phone?: string): Promise<User> {
+  throw new ApiError('SERVER');
 }
 
-export async function sendOtp(_phone: string) {
-  await latency(500);
+export async function sendOtp(phone: string) {
+  await http('/auth/otp/send', { body: { phone }, auth: false });
 }
 
 export async function verifyOtp(phone: string, code: string) {
-  await latency(700);
   if (code.length !== 6) throw new ApiError('BAD_OTP');
-  return signIn('phone', phone);
+  await ensureGuest();
+  try {
+    const { token: t } = await http<{ token: string }>('/auth/otp/verify', { body: { phone, code } });
+    await setToken(t);
+  } catch (e) {
+    throw e instanceof ApiError && e.status === 400 ? new ApiError('BAD_OTP', 400) : e;
+  }
+  return (await getState()).user!;
 }
 
+/** Signing out starts a fresh guest on this phone; the account keeps its coins. */
 export async function signOut() {
-  const d = await load();
-  d.user = null;
-  await save();
+  await setToken(null);
 }
 
 export async function deleteAccount() {
-  await latency(700);
-  db = emptyDb();
-  await save();
+  await authed('/me', { method: 'DELETE' });
+  await setToken(null);
 }
 
-/** Dev helper: wipe everything to see first launch again. */
+/** Dev helper: forget this phone's account (a new guest is created on next launch). */
 export async function resetAll() {
-  db = emptyDb();
-  await save();
+  await setToken(null);
 }
+
+export { ECONOMY };

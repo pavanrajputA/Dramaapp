@@ -18,19 +18,20 @@ export default function SignInScreen() {
   const [error, setError] = useState('');
   const digits = phone.replace(/\D/g, '');
 
-  const social = async (provider: 'apple' | 'google') => {
-    setBusy(provider);
-    // TODO(auth): expo-apple-authentication / Google sign-in, then Supabase signInWithIdToken.
-    setUser(await api.signIn(provider));
-    setBusy(null);
-    router.back();
-  };
+  // TODO(auth): expo-apple-authentication / Google sign-in once the client's OAuth apps exist.
+  // Until then we say so instead of faking a login.
+  const social = (_provider: 'apple' | 'google') => setError(t.signIn.soon);
 
   const sendCode = async () => {
     if (digits.length !== 10) return setError(t.signIn.invalid);
     setError('');
     setBusy('phone');
-    await api.sendOtp(`+91${digits}`);
+    try {
+      await api.sendOtp(`+91${digits}`);
+    } catch {
+      setBusy(null);
+      return setError(t.common.error);
+    }
     setBusy(null);
     router.push({ pathname: '/otp', params: { phone: digits } });
   };

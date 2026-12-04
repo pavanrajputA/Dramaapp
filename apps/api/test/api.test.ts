@@ -128,11 +128,13 @@ describe('auth', () => {
     const a = await guest();
     await call('/auth/otp/send', { body: { phone } });
     const member = (await call('/auth/otp/verify', { token: a, body: { phone, code: '123456' } })).json.token;
-    const b = await guest(); // new phone: another 50 welcome coins
+    const b = await guest(); // new device: its own 50 welcome coins
+    await buy(b, 'coins_100'); // plus a purchase on that device
     await call('/auth/otp/send', { body: { phone } });
     const again = (await call('/auth/otp/verify', { token: b, body: { phone, code: '123456' } })).json.token;
-    expect(await balance(again)).toBe(100);
-    expect(await balance(member)).toBe(100);
+    // The purchase moves over; the second welcome bonus does not (no coin farming by signing out/in).
+    expect(await balance(again)).toBe(150);
+    expect(await balance(member)).toBe(150);
   });
 
   it('rejects requests without a token', async () => {
@@ -152,6 +154,33 @@ describe('admin', () => {
     expect((await call(`/admin/users/${me}/adjust`, { token: admin, body: { delta: -500, reason: 'too much' } })).status).toBe(402);
     const detail = (await call(`/admin/users/${me}`, { token: admin })).json;
     expect(detail.ledger[0]).toMatchObject({ delta: 100, reason: 'admin_grant', actor: 'admin:admin@test.dev', note: 'Ticket #482' });
+  });
+
+  it('creates a draft series, reads it back and publishes it', async () => {
+    const admin = (await call('/admin/login', { body: { email: 'admin@test.dev', password: 'pw' } })).json.token;
+    const title = `Test Series ${Date.now()}`;
+    const created = await call('/admin/series', { token: admin, body: { title_en: title, title_hi: 'टेस्ट', coin_price: 50, genres: ['family'] } });
+    expect(created.status).toBe(201);
+    const id = created.json.series.id as string;
+    expect(created.json.series.status).toBe('draft');
+    expect((await call(`/series/${id}`)).status).toBe(404); // drafts are hidden from the app
+    const detail = (await call(`/admin/series/${id}`, { token: admin })).json;
+    expect(detail.series.coin_price).toBe(50);
+    expect(detail.episodes).toEqual([]);
+    await call(`/admin/series/${id}`, { token: admin, method: 'PUT', body: { status: 'live' } });
+    expect((await call(`/series/${id}`)).status).toBe(200);
+    const audit = (await call('/admin/audit', { token: admin })).json.audit.map((a: { action: string }) => a.action);
+    expect(audit).toContain('create_series');
+  });
+
+  it('a scheduled series appears once its publish time has passed', async () => {
+    const admin = (await call('/admin/login', { body: { email: 'admin@test.dev', password: 'pw' } })).json.token;
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const id = (await call('/admin/series', { token: admin, body: { title_en: `Sched ${Date.now()}`, title_hi: 'शेड्यूल', status: 'scheduled', publish_at: future } })).json.series.id;
+    expect((await call(`/series/${id}`)).status).toBe(404);
+    await call(`/admin/series/${id}`, { token: admin, method: 'PUT', body: { publish_at: past } });
+    expect((await call(`/series/${id}`)).status).toBe(200);
   });
 
   it('a user token cannot call admin routes', async () => {

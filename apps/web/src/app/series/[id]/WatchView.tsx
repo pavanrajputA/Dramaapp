@@ -1,19 +1,49 @@
 'use client';
 
-import { COIN_PACKS, GENRE_LABELS, SERIES, buildEpisodes, bundlePrice, type VipPlan } from '@drama/shared';
+import { COIN_PACKS, GENRE_LABELS, bundlePrice, type Series, type VipPlan } from '@drama/shared';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckoutDialog, type Purchase } from '@/components/Checkout';
 import { CoinDot, Icon, Poster, useT } from '@/components/ui';
-import { actions, canWatch, useWeb } from '@/lib/store';
+import { actions, useWeb, type EpisodeView } from '@/lib/store';
 
 const PAGE = 20;
 type Pick = { kind: 'vip'; plan: VipPlan['id'] } | { kind: 'coins'; packId: string };
+type Loaded = { series: Series; episodes: EpisodeView[] } | 'loading' | 'missing';
 
+/** Loads the series for this viewer from the API (re-loads after unlocks/VIP so video URLs appear). */
 export function WatchView({ seriesId }: { seriesId: string }) {
-  const series = SERIES.find((s) => s.id === seriesId)!;
-  const episodes = useMemo(() => buildEpisodes(series), [series]);
+  const web = useWeb();
+  const { t } = useT();
+  const [data, setData] = useState<Loaded>('loading');
+  const key = `${web.ready}|${web.vipPlan}|${web.unlocked.length}|${web.user?.phone ?? ''}`;
+
+  useEffect(() => {
+    if (!web.ready) return;
+    let live = true;
+    actions.loadSeries(seriesId).then(
+      (d) => live && setData(d),
+      () => live && setData('missing'),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seriesId, key]);
+
+  if (data === 'loading') return <main className="min-h-[80vh]" aria-busy="true" />;
+  if (data === 'missing')
+    return (
+      <main className="mx-auto flex min-h-[60vh] max-w-[1280px] flex-col items-center justify-center gap-4 px-7 text-center">
+        <h1 className="font-heading text-3xl font-bold">{t.home.empty}</h1>
+        <Link href="/" className="rounded-full bg-cta px-6 py-3 font-bold">{t.watch.home}</Link>
+      </main>
+    );
+  return <Watch series={data.series} episodes={data.episodes} />;
+}
+
+function Watch({ series, episodes }: { series: Series; episodes: EpisodeView[] }) {
   const { t, L, lang } = useT();
   const web = useWeb();
   const router = useRouter();
@@ -22,26 +52,34 @@ export function WatchView({ seriesId }: { seriesId: string }) {
   const saved = web.progress[series.id]?.episode;
   const n = Math.min(series.episodeCount, Math.max(1, Number(params.get('ep') ?? saved ?? 1) || 1));
   const ep = episodes[n - 1];
-  const open = canWatch(web, series, n);
+  // The server decides: locked episodes come back without a video URL.
+  const open = !!ep && !ep.locked;
 
   const [tab, setTab] = useState<'eps' | 'about'>('eps');
   const [page, setPage] = useState(Math.floor((n - 1) / PAGE));
   const [pick, setPick] = useState<Pick>({ kind: 'vip', plan: 'vip_monthly' });
   const [buy, setBuy] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const go = (to: number) => router.replace(`/series/${series.id}?ep=${to}`, { scroll: false });
 
   useEffect(() => {
     if (open) actions.saveProgress(series.id, n);
-    setNotice(null);
-    setPage(Math.floor((n - 1) / PAGE));
   }, [series.id, n, open]);
 
-  const unlock = (bundle: boolean) => {
-    const r = bundle ? actions.unlockBundle(series, n) : actions.unlockEpisode(series, n);
-    setNotice(r.ok ? t.watch.unlocked(n) : t.watch.notEnough);
-    if (!r.ok) setPick({ kind: 'coins', packId: 'coins_300' });
+  // Clear the message only when moving to another episode (an unlock keeps "Episode N unlocked" visible).
+  useEffect(() => {
+    setNotice(null);
+    setPage(Math.floor((n - 1) / PAGE));
+  }, [series.id, n]);
+
+  const unlock = async (bundle: boolean) => {
+    setBusy(true);
+    const r = bundle ? await actions.unlockBundle(series, n) : await actions.unlockEpisode(series, n);
+    setBusy(false);
+    setNotice(r.ok ? t.watch.unlocked(n) : r.reason === 'INSUFFICIENT_COINS' ? t.watch.notEnough : t.watch.error);
+    if (!r.ok && r.reason === 'INSUFFICIENT_COINS') setPick({ kind: 'coins', packId: 'coins_300' });
   };
 
   const payLabel =
@@ -50,7 +88,7 @@ export function WatchView({ seriesId }: { seriesId: string }) {
       : t.watch.pay(t.watch.packCoins((COIN_PACKS.find((p) => p.id === pick.packId)?.coins ?? 0).toLocaleString('en-IN')));
 
   const ring = (on: boolean) => (on ? 'border-2 border-cta bg-[#2A1838]' : 'border border-line-strong bg-bg');
-  const more = SERIES.filter((s) => s.id !== series.id).slice(0, 6);
+  const more = web.catalog.filter((s) => s.id !== series.id).slice(0, 6);
   const from = page * PAGE + 1;
   const to = Math.min(series.episodeCount, from + PAGE - 1);
 
@@ -66,7 +104,7 @@ export function WatchView({ seriesId }: { seriesId: string }) {
         {/* Player */}
         <section aria-label={t.watch.of(n, series.episodeCount)} className="flex w-full max-w-[420px] flex-col gap-3.5">
           <div className="relative aspect-[9/16] max-h-[760px] overflow-hidden rounded-[26px] bg-black shadow-[0_24px_60px_rgba(0,0,0,.45)]">
-            {open && ep.videoUrl ? (
+            {open && ep?.videoUrl ? (
               <video
                 key={ep.id}
                 src={ep.videoUrl}
@@ -131,11 +169,11 @@ export function WatchView({ seriesId }: { seriesId: string }) {
                 <span className="flex items-center gap-2 rounded-full bg-bg px-3.5 py-1.5"><CoinDot size={20} />{t.watch.youHave} <b>{web.balance.toLocaleString('en-IN')} {t.watch.coins}</b></span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <button type="button" onClick={() => unlock(false)} className="flex min-h-16 flex-col items-center justify-center rounded-[18px] bg-coin text-[#2A1A00]">
+                <button type="button" disabled={busy} onClick={() => unlock(false)} className="flex min-h-16 flex-col items-center justify-center rounded-[18px] bg-coin text-[#2A1A00]">
                   <span className="text-lg font-extrabold">{t.watch.unlock(n)}</span>
                   <span className="font-semibold">{series.coinPrice} {t.watch.coins}</span>
                 </button>
-                <button type="button" onClick={() => unlock(true)} className="flex min-h-16 flex-col items-center justify-center rounded-[18px] border border-line-strong bg-bg">
+                <button type="button" disabled={busy} onClick={() => unlock(true)} className="flex min-h-16 flex-col items-center justify-center rounded-[18px] border border-line-strong bg-bg">
                   <span className="text-lg font-bold">{t.watch.bundle}</span>
                   <span className="font-bold text-success">{bundlePrice(series)} {t.watch.coins} · {t.watch.save}</span>
                 </button>
@@ -197,7 +235,7 @@ export function WatchView({ seriesId }: { seriesId: string }) {
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-2.5">
                   {episodes.slice(from - 1, to).map((e) => {
-                    const isOpen = canWatch(web, series, e.number);
+                    const isOpen = !e.locked;
                     const cur = e.number === n;
                     const watched = saved != null && e.number < saved && isOpen;
                     const sub = cur ? t.watch.now : !isOpen ? String(series.coinPrice) : watched ? '✓' : t.watch.freeTag;

@@ -17,6 +17,7 @@ export default function PricesPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageTitle>Prices &amp; packs</PageTitle>
+      <p className="w-fit rounded-[10px] bg-[#FFF1D6] px-3 py-2 text-sm font-semibold text-[#7A4A00]">Read-only for now – editing comes later.</p>
       <p className="max-w-3xl text-sm text-muted-2">
         Store prices are set in App Store Connect, Google Play Console and Stripe. This page shows which product IDs the app sells and the free-coin rules.
       </p>

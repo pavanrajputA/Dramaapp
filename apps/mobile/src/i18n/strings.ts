@@ -72,6 +72,7 @@ const en = {
     coins: (n: number) => `${n} coins`, unlocked: (n: number) => `${n} unlocked episode${n === 1 ? '' : 's'}`, progress: 'Where you stopped watching',
     apple: 'Continue with Apple', google: 'Continue with Google', or: 'or use your phone', mobile: 'Mobile number', send: 'Send code',
     notNow: 'Not now – keep watching', invalid: 'Enter a 10-digit mobile number',
+    soon: 'Apple and Google sign-in are coming soon – use your phone number for now.',
   },
   otp: {
     title: 'Enter the code', sent: 'We sent a 6-digit code by SMS to', change: 'Change number', resendIn: 'Resend code in', resend: 'Resend code',
@@ -84,6 +85,7 @@ const en = {
     restore: 'Restore purchases', help: 'Help & support', privacy: 'Privacy policy', terms: 'Terms of use', signOut: 'Sign out',
     reset: 'Reset demo data',
   },
+  offline: 'Can’t reach the server. Check your internet – we’ll keep trying.',
   del: {
     title: 'Delete your account?', intro: "This can't be undone. We will permanently remove:", l1: (n: number) => `Your ${n} coins`,
     l2: 'Episodes you unlocked', l3: 'Watch history and personal details',
@@ -168,6 +170,7 @@ const hi: Strings = {
     coins: (n) => `${n} कॉइन`, unlocked: (n) => `${n} खुले हुए एपिसोड`, progress: 'जहाँ तक आपने देखा था',
     apple: 'Apple से जारी रखें', google: 'Google से जारी रखें', or: 'या फ़ोन नंबर से', mobile: 'मोबाइल नंबर', send: 'कोड भेजें',
     notNow: 'अभी नहीं – देखना जारी रखें', invalid: '10 अंकों का मोबाइल नंबर डालें',
+    soon: 'Apple और Google से साइन इन जल्द आ रहा है – अभी फ़ोन नंबर से साइन इन करें।',
   },
   otp: {
     title: 'कोड डालें', sent: 'हमने SMS से 6 अंकों का कोड भेजा है:', change: 'नंबर बदलें', resendIn: 'कोड दोबारा भेजें', resend: 'कोड दोबारा भेजें',
@@ -180,6 +183,7 @@ const hi: Strings = {
     restore: 'पुरानी खरीदारी वापस लाएँ', help: 'मदद और सहायता', privacy: 'गोपनीयता नीति', terms: 'उपयोग की शर्तें', signOut: 'साइन आउट',
     reset: 'डेमो डेटा रीसेट करें',
   },
+  offline: 'सर्वर से जुड़ नहीं पा रहे। इंटरनेट देखें – हम कोशिश करते रहेंगे।',
   del: {
     title: 'अपना खाता हटाएँ?', intro: 'यह वापस नहीं होगा। हम हमेशा के लिए हटा देंगे:', l1: (n) => `आपके ${n} कॉइन`,
     l2: 'आपके खोले हुए एपिसोड', l3: 'देखने का इतिहास और निजी जानकारी',

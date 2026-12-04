@@ -7,6 +7,11 @@ import * as api from '@/services/api';
 
 const PREFS_KEY = 'prefs-v1';
 
+const EMPTY_WALLET: api.Wallet = {
+  balance: 0, vipPlan: null, vipRenewsAt: null, unlocked: [], adsToday: 0, today: new Date().toISOString().slice(0, 10),
+  checkInStreak: 0, lastCheckIn: null, tasks: { welcome: false, notifications: false, follow: false },
+};
+
 type Prefs = { lang: Lang; largeText: boolean; seenTracking: boolean; welcomed: boolean };
 const defaultPrefs: Prefs = { lang: 'en', largeText: false, seenTracking: false, welcomed: false };
 
@@ -44,6 +49,8 @@ type Ctx = {
   setProgress: (p: Record<string, Progress>) => void;
   setFollowing: (f: string[]) => void;
   reload: () => Promise<void>;
+  /** True when the last API call could not reach the server. */
+  offline: boolean;
 };
 
 const AppContext = createContext<Ctx | null>(null);
@@ -56,13 +63,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [following, setFollowing] = useState<string[]>([]);
 
+  const [offline, setOffline] = useState(false);
+
+  /** Pull wallet/user/progress from the API. Never throws: offline shows a banner and retries. */
   const reload = useCallback(async () => {
-    const s = await api.getState();
-    setWalletState({ ...s.wallet });
-    setUser(s.user);
-    setProgress({ ...s.progress });
-    setFollowing([...s.following]);
+    try {
+      const s = await api.getState();
+      setWalletState({ ...s.wallet });
+      setUser(s.user);
+      setProgress({ ...s.progress });
+      setFollowing([...s.following]);
+      setOffline(false);
+    } catch {
+      setOffline(true);
+      setWalletState((w) => w ?? EMPTY_WALLET);
+    }
   }, []);
+
+  // While offline, try again every 10 s.
+  useEffect(() => {
+    if (!offline) return;
+    const id = setInterval(reload, 10_000);
+    return () => clearInterval(id);
+  }, [offline, reload]);
 
   useEffect(() => {
     (async () => {
@@ -105,8 +128,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProgress: (p) => setProgress({ ...p }),
       setFollowing: (f) => setFollowing([...f]),
       reload,
+      offline,
     };
-  }, [ready, prefs, wallet, user, progress, following, updatePrefs, reload]);
+  }, [ready, prefs, wallet, user, progress, following, updatePrefs, reload, offline]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

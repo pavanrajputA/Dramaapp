@@ -16,13 +16,28 @@ npm run test         # mobile tests (money rules + screen flows)
 
 ## Status
 
-The API (`apps/api`) is built and tested against Postgres (see `apps/api/README.md`). The three apps still use their mock stores and are switched to the API next:
+All three apps talk to the API (`apps/api`, Railway Postgres). Money rules run on the server.
 
-- Mobile: `apps/mobile/src/services/api.ts` (mock server in AsyncStorage)
-- Web: `apps/web/src/lib/store.ts` (localStorage). The Stripe checkout is a demo dialog.
-- Admin: `apps/admin/src/lib/store.ts` (localStorage)
+| App | Uses the API for | Still demo / to do |
+|---|---|---|
+| Mobile | guest + welcome bonus, catalog, episodes (locked = no video URL), unlock / next 10, check-in, ads, tasks, follow, progress, phone OTP + guest merge, delete account | purchases + ads use the API's demo endpoints until RevenueCat / ad network; Apple/Google sign-in "coming soon" |
+| Web | same as mobile (except ads) | Stripe checkout is a demo dialog → `/me/dev/purchase` |
+| Admin | login, series list/edit/create/publish, users + coin ledger (grant/remove), audit log | Mux + poster upload UI only; prices read-only |
 
-Next step: point the apps at the API, then RevenueCat (mobile), Stripe Checkout + webhooks (web), Mux uploads (admin), ads (mobile), SMS for OTP.
+### Run everything locally
+
+```sh
+docker start drama-pg                                  # local Postgres (see apps/api/README.md the first time)
+npm run dev -w @drama/api                              # http://localhost:4000
+echo NEXT_PUBLIC_API_URL=http://localhost:4000 > apps/web/.env.local     # same for apps/admin
+npm run web          # :3000      npm run admin      # :3001
+cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:4000 npx expo start
+```
+
+Without those variables every app uses the production API on Railway.
+
+Tests: `npm run test -w @drama/api` (Postgres), `npm run test -w @drama/mobile` (screens, offline mock),
+`API_TEST_URL=http://localhost:4000 npx jest api.integration` in apps/mobile (real mobile client vs API).
 
 ## Rules
 

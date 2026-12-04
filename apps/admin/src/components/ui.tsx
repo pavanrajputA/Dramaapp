@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { MuxStatus, SeriesStatus } from '@/lib/mock';
+import { toIst, type MuxStatus, type SeriesStatus } from '@/lib/format';
 
 export const btnPrimary =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-accent px-[18px] text-[15px] font-bold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50';
@@ -34,24 +34,34 @@ export function Badge({ tone, children }: { tone: keyof typeof TONES; children: 
   return <span className={`inline-block rounded-xl px-2.5 py-[3px] text-[13px] font-bold whitespace-nowrap ${TONES[tone]}`}>{children}</span>;
 }
 
-export function StatusBadge({ status, date, time }: { status: SeriesStatus; date?: string; time?: string }) {
+export function StatusBadge({ status, publishAt }: { status: SeriesStatus; publishAt?: string | null }) {
   if (status === 'live') return <Badge tone="green">Live</Badge>;
   if (status === 'draft') return <Badge tone="amber">Draft</Badge>;
-  const when = date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
-  return <Badge tone="blue">Scheduled{when ? ` · ${when}, ${time}` : ''}</Badge>;
+  if (!publishAt) return <Badge tone="blue">Scheduled</Badge>;
+  const { date, time } = toIst(publishAt);
+  const day = new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return <Badge tone="blue">Scheduled · {day}, {time} IST</Badge>;
 }
 
-export function MuxBadge({ mux }: { mux: MuxStatus }) {
-  switch (mux.kind) {
+export function MuxBadge({ status }: { status: MuxStatus }) {
+  switch (status) {
     case 'ready':
       return <Badge tone="green">Ready</Badge>;
     case 'transcoding':
-      return <Badge tone="blue">Transcoding {mux.pct}%</Badge>;
+      return <Badge tone="blue">Transcoding</Badge>;
+    case 'uploading':
+      return <Badge tone="blue">Uploading</Badge>;
     case 'failed':
       return <Badge tone="red">Failed</Badge>;
     default:
       return <Badge tone="grey">Not uploaded</Badge>;
   }
+}
+
+/** Error / empty / loading line for a data section. */
+export function Notice({ tone = 'muted', children }: { tone?: 'muted' | 'error' | 'ok'; children: ReactNode }) {
+  const cls = tone === 'error' ? 'bg-[#FDE2E6] text-[#9E1F2F]' : tone === 'ok' ? 'bg-[#DDF5E8] text-[#11613A]' : 'bg-card text-muted-2 ring-1 ring-line';
+  return <p role={tone === 'error' ? 'alert' : 'status'} className={`rounded-[10px] px-3.5 py-2.5 text-sm font-medium ${cls}`}>{children}</p>;
 }
 
 export function PageTitle({ children, actions, back }: { children: ReactNode; actions?: ReactNode; back?: ReactNode }) {

@@ -1,5 +1,5 @@
 import { ECONOMY, SERIES } from '@/data/mock';
-import * as api from '../api';
+import * as api from '../mockServer';
 
 // The mock API simulates network latency with setTimeout; fake timers keep tests fast.
 jest.useFakeTimers();

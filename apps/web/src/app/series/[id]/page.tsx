@@ -1,11 +1,10 @@
 import { SERIES } from '@drama/shared';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { Footer, Header } from '@/components/Header';
 import { WatchView } from './WatchView';
 
-// Every series in the catalog is prerendered; the episode (?ep=) is read in the browser.
+// The bundled catalog is prerendered; series published later from the admin load in the browser.
 export async function generateStaticParams() {
   return SERIES.map((s) => ({ id: s.id }));
 }
@@ -18,13 +17,11 @@ export async function generateMetadata({ params }: PageProps<'/series/[id]'>): P
 
 export default async function SeriesPage({ params }: PageProps<'/series/[id]'>) {
   const { id } = await params;
-  const series = SERIES.find((s) => s.id === id);
-  if (!series) notFound();
   return (
     <>
       <Header />
       <Suspense fallback={<div className="min-h-[80vh]" />}>
-        <WatchView seriesId={series.id} />
+        <WatchView seriesId={id} />
       </Suspense>
       <Footer />
     </>

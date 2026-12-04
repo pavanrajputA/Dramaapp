@@ -18,12 +18,13 @@ export function Logo() {
 
 export function Header({ search = true }: { search?: boolean }) {
   const { t, lang } = useT();
-  const { balance, user } = useWeb();
+  const { balance, user, offline } = useWeb();
   const router = useRouter();
   const [q, setQ] = useState('');
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur">
+      {offline && <p role="alert" className="bg-coin/15 px-7 py-2 text-center text-coin">{t.watch.offline}</p>}
       <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-8 gap-y-3 px-7 py-3.5">
         <Logo />
         <nav aria-label="Main" className="flex gap-6 text-[17px] font-semibold">

@@ -1,6 +1,6 @@
 'use client';
 
-import { GENRE_LABELS, SERIES, type Genre, type Series } from '@drama/shared';
+import { GENRE_LABELS, type Genre, type Series } from '@drama/shared';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -12,12 +12,15 @@ const watchHref = (s: Series, ep = 1) => `/series/${s.id}?ep=${ep}`;
 
 export function HomeView() {
   const { t, L, lang } = useT();
-  const { progress, following } = useWeb();
+  const { progress, following, catalog } = useWeb();
+  const SERIES = catalog;
   const q = (useSearchParams().get('q') ?? '').trim().toLowerCase();
   const [mood, setMood] = useState<Genre | null>(null);
   const [buy, setBuy] = useState<Purchase | null>(null);
 
+  // The API lists the featured series first.
   const featured = SERIES[0];
+  if (!featured) return <main className="mx-auto min-h-[60vh] max-w-[1280px] px-7 py-16 text-xl text-muted">{t.home.empty}</main>;
   const isFollowing = following.includes(featured.id);
   const top = [...SERIES].sort((a, b) => (a.trendingRank ?? 99) - (b.trendingRank ?? 99)).slice(0, 10);
   const fresh = SERIES.filter((s) => s.isNew);

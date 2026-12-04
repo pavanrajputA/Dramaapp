@@ -9,7 +9,8 @@ import * as api from '@/services/api';
 import { useApp } from '@/state/AppState';
 import { colors } from '@/theme';
 
-const dayKey = (offset = 0) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+/** YYYY-MM-DD minus `days`, from the server's India-time "today" (check-in resets at IST midnight). */
+const daysBefore = (today: string, days: number) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
 
 /** Brief #9: welcome bonus, 7-day check-in, rewarded ads, one-time tasks. */
 export default function RewardsScreen() {
@@ -18,8 +19,8 @@ export default function RewardsScreen() {
   const [busy, setBusy] = useState(false);
   if (!wallet) return null;
 
-  const checkedToday = wallet.lastCheckIn === dayKey();
-  const continuing = wallet.lastCheckIn === dayKey(1);
+  const checkedToday = wallet.lastCheckIn === wallet.today;
+  const continuing = wallet.lastCheckIn === daysBefore(wallet.today, 1);
   const streak = checkedToday || continuing ? wallet.checkInStreak : 0;
   // Index of today's slot in the 7-day strip.
   const todayIdx = checkedToday ? streak - 1 : streak % 7;

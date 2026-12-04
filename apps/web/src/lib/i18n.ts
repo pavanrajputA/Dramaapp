@@ -46,6 +46,7 @@ const en = {
     more: 'More like this', notEnough: 'Not enough coins – pick a pack below.',
     unlocked: (n: number) => `Episode ${n} unlocked`, vipActive: 'VIP active – every episode is free',
     playing: 'Playing', ended: 'Up next in 3…', speed: '1.0×',
+    error: 'Something went wrong. Please try again.', offline: 'Can’t reach the server. Check your internet and try again.',
   },
   checkout: {
     title: 'Checkout', demo: 'Demo checkout – no real payment. Stripe is connected later.',
@@ -61,6 +62,8 @@ const en = {
     verify: 'Verify and continue', change: 'Change number', bad: 'Enter all 6 digits',
     agree: ['By continuing you agree to the', 'Terms of use', 'and', 'Privacy policy'],
     signedIn: (name: string) => `Signed in as ${name}`,
+    soon: 'Apple and Google sign-in are coming soon – use your phone number for now.',
+    badCode: 'That code is not right. Try again.', sending: 'Sending…', verifying: 'Verifying…', signOut: 'Sign out',
   },
   genres: { family: 'Family', romance: 'Romance', revenge: 'Revenge', wedding: 'Wedding', drama: 'Drama' },
 };
@@ -114,6 +117,7 @@ const hi: WebStrings = {
     more: 'ऐसी और सीरीज़', notEnough: 'कॉइन कम हैं – नीचे से पैक चुनें।',
     unlocked: (n) => `एपिसोड ${n} खुल गया`, vipActive: 'VIP चालू है – हर एपिसोड मुफ़्त',
     playing: 'चल रहा है', ended: '3 में अगला…', speed: '1.0×',
+    error: 'कुछ गड़बड़ हो गई। फिर कोशिश करें।', offline: 'सर्वर से जुड़ नहीं पा रहे। इंटरनेट देखें और फिर कोशिश करें।',
   },
   checkout: {
     title: 'भुगतान', demo: 'डेमो भुगतान – असली पैसे नहीं कटेंगे। Stripe बाद में जुड़ेगा।',
@@ -129,6 +133,8 @@ const hi: WebStrings = {
     verify: 'पुष्टि करें और आगे बढ़ें', change: 'नंबर बदलें', bad: 'सभी 6 अंक डालें',
     agree: ['आगे बढ़कर आप', 'उपयोग की शर्तें', 'और', 'गोपनीयता नीति से सहमत हैं'],
     signedIn: (name) => `${name} के रूप में साइन इन`,
+    soon: 'Apple और Google से साइन इन जल्द आ रहा है – अभी फ़ोन नंबर से साइन इन करें।',
+    badCode: 'कोड सही नहीं है। फिर कोशिश करें।', sending: 'भेज रहे हैं…', verifying: 'जाँच रहे हैं…', signOut: 'साइन आउट',
   },
   genres: { family: 'परिवार', romance: 'रोमांस', revenge: 'बदला', wedding: 'शादी', drama: 'ड्रामा' },
 };

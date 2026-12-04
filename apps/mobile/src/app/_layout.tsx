@@ -5,14 +5,16 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { T } from '@/components/ui';
 import { AppProvider, useApp } from '@/state/AppState';
 import { colors } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
-  const { ready } = useApp();
+  const { ready, offline, t } = useApp();
+  const insets = useSafeAreaInsets();
   const [fontsLoaded] = useFonts({
     Poppins_600SemiBold, Poppins_700Bold, Mukta_400Regular, Mukta_500Medium, Mukta_600SemiBold, Mukta_700Bold,
   });
@@ -25,6 +27,7 @@ function RootStack() {
   if (!loaded) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 
   return (
+    <View style={{ flex: 1 }}>
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="series/[id]" />
@@ -41,6 +44,12 @@ function RootStack() {
       <Stack.Screen name="otp" />
       <Stack.Screen name="delete-account" />
     </Stack>
+    {offline && (
+      <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 12, right: 12, top: insets.top + 4, padding: 10, borderRadius: 12, backgroundColor: '#3A2A12' }}>
+        <T v="small" color={colors.coin} center>{t.offline}</T>
+      </View>
+    )}
+    </View>
   );
 }
 

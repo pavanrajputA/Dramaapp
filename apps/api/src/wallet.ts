@@ -68,7 +68,7 @@ export async function grantWelcome(tx: Tx, userId: string) {
 async function seriesFor(tx: Tx, seriesId: string) {
   const [s] = await tx<{ id: string; free_episodes: number; coin_price: number; episode_count: number }[]>`
     select s.id, s.free_episodes, s.coin_price, (select count(*)::int from episodes e where e.series_id = s.id) as episode_count
-    from series s where s.id = ${seriesId} and s.status = 'live'`;
+    from series s where s.id = ${seriesId} and (s.status = 'live' or (s.status = 'scheduled' and s.publish_at <= now()))`;
   if (!s) throw new MoneyError('NOT_FOUND', 404);
   return s;
 }

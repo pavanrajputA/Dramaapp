@@ -34,17 +34,20 @@ export function CheckoutDialog({ purchase, onClose, onDone }: { purchase: Purcha
       ? purchase.plan === 'vip_weekly' ? t.watch.weeklyVip : t.watch.monthlyVip
       : t.watch.packCoins((COIN_PACKS.find((p) => p.id === purchase.packId)?.coins ?? 0).toLocaleString('en-IN'));
 
-  const pay = () => {
+  const pay = async () => {
     setStep('paying');
-    setTimeout(() => {
+    try {
       if (purchase.kind === 'vip') {
-        actions.buyVip(purchase.plan);
+        await actions.buyVip(purchase.plan);
         setResult(t.checkout.doneVip);
       } else {
-        setResult(t.checkout.doneCoins(actions.buyCoins(purchase.packId)));
+        setResult(t.checkout.doneCoins(await actions.buyCoins(purchase.packId)));
       }
       setStep('done');
-    }, 1200);
+    } catch {
+      setResult(t.watch.error);
+      setStep('form');
+    }
   };
 
   return (
@@ -80,6 +83,7 @@ export function CheckoutDialog({ purchase, onClose, onDone }: { purchase: Purcha
           <>
             <p className="rounded-xl bg-bg px-4 py-3 text-lg font-bold">{label} · <span className="text-muted">[₹ price]</span></p>
             <p className="rounded-xl border border-coin/40 bg-coin/10 px-4 py-2 text-sm text-coin">{t.checkout.demo}</p>
+            {result === t.watch.error && <p role="alert" className="text-danger">{result}</p>}
             <label className="flex flex-col gap-1.5 text-sm font-semibold">
               {t.checkout.card}
               <input inputMode="numeric" defaultValue="4242 4242 4242 4242" className="h-12 rounded-xl border border-line-strong bg-bg px-4 text-lg tracking-wider" />
