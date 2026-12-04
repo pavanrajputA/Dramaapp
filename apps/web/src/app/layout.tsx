@@ -8,7 +8,7 @@ const poppins = Poppins({ subsets: ['latin', 'devanagari'], weight: ['500', '600
 const mukta = Mukta({ subsets: ['latin', 'devanagari'], weight: ['400', '500', '600', '700'], variable: '--font-mukta' });
 
 export const metadata: Metadata = {
-  title: { default: '[App name] – Short Indian dramas', template: '%s · [App name]' },
+  title: { default: 'Chaska – Short Indian dramas', template: '%s · Chaska' },
   description: 'Short Indian drama series, about one minute per episode. First 10 episodes free.',
 };
 

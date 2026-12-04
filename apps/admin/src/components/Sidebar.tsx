@@ -17,7 +17,11 @@ export function Sidebar() {
   const { email } = useSession();
   return (
     <aside className="flex max-w-[260px] flex-[1_1_220px] flex-col gap-1.5 bg-side px-3.5 py-5 text-white">
-      <div className="px-2.5 pt-1.5 pb-[18px] text-lg font-bold">[App name] Admin</div>
+      <div className="flex items-center gap-2.5 px-2.5 pt-1.5 pb-[18px] text-lg font-bold">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="" width={32} height={32} className="h-8 w-8 rounded-lg" />
+        Chaska Admin
+      </div>
       <nav aria-label="Admin" className="flex flex-col gap-1.5">
         {LINKS.map((l) => {
           const active = l.match(pathname);

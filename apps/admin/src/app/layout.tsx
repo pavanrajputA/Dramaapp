@@ -6,7 +6,7 @@ import './globals.css';
 const inter = Inter({ variable: '--font-inter', subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: '[App name] Admin',
+  title: 'Chaska Admin',
   description: 'Publish series, set prices, and manage user coins.',
   robots: { index: false, follow: false },
 };

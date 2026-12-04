@@ -1,6 +1,6 @@
 // Web copy, English + Hindi. Taken from the MVP design canvas (WebHome / WebWatch / WebSignIn).
 const en = {
-  appName: '[App name]',
+  appName: 'Chaska',
   nav: { home: 'Home', all: 'All series', new: 'New', vip: 'VIP', search: 'Search series, e.g. saas, shaadi', signIn: 'Sign in', signOut: 'Sign out', coins: (n: number) => `${n} coins`, lang: 'हिंदी', langAria: 'हिंदी में देखें' },
   home: {
     featured: 'FEATURED · NEW EPISODES DAILY',
@@ -71,7 +71,7 @@ const en = {
 export type WebStrings = typeof en;
 
 const hi: WebStrings = {
-  appName: '[App name]',
+  appName: 'Chaska',
   nav: { home: 'होम', all: 'सभी सीरीज़', new: 'नई', vip: 'VIP', search: 'सीरीज़ खोजें, जैसे सास, शादी', signIn: 'साइन इन', signOut: 'साइन आउट', coins: (n) => `${n} कॉइन`, lang: 'English', langAria: 'View in English' },
   home: {
     featured: 'ख़ास · रोज़ नए एपिसोड',

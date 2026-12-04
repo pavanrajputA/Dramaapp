@@ -10,7 +10,8 @@ export function Logo() {
   const { t } = useT();
   return (
     <Link href="/" className="flex items-center gap-2.5 hover:text-white">
-      <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-cta"><Icon name="play" size={18} /></span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo.png" alt="" width={36} height={36} className="h-9 w-9 rounded-[10px]" />
       <span className="font-heading text-[21px] font-bold">{t.appName}</span>
     </Link>
   );

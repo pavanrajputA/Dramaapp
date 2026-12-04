@@ -31,7 +31,7 @@ export default function LoginPage() {
   return (
     <form onSubmit={submit} className="flex w-full max-w-[400px] flex-col gap-4 rounded-2xl border border-line bg-card p-7 shadow-sm" aria-labelledby={`${id}-t`}>
       <div className="flex flex-col gap-1">
-        <h1 id={`${id}-t`} className="text-2xl font-bold">[App name] Admin</h1>
+        <h1 id={`${id}-t`} className="text-2xl font-bold">Chaska Admin</h1>
         <p className="text-sm text-muted">Sign in to manage series, prices and user coins.</p>
       </div>
       <label htmlFor={`${id}-e`} className="flex flex-col gap-1.5 text-sm font-semibold">
