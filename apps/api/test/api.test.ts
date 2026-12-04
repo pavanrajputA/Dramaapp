@@ -239,6 +239,17 @@ describe('episode video upload', () => {
     expect((await call(`/admin/series/${id}`, { token: admin })).json.episodes).toEqual([]);
   });
 
+  it('reports free storage space to admins only', async () => {
+    const admin = await adminToken();
+    const r = await call('/admin/storage', { token: admin });
+    expect(r.status).toBe(200);
+    expect(r.json.totalBytes).toBeGreaterThan(0);
+    expect(r.json.freeBytes).toBeGreaterThan(0);
+    expect(r.json.freeBytes).toBeLessThanOrEqual(r.json.totalBytes);
+    expect(r.json.maxUploadBytes).toBeGreaterThan(0);
+    expect((await call('/admin/storage', { token: await guest() })).status).toBe(401);
+  });
+
   it('refuses non-video bodies and deleting an unlocked episode', async () => {
     const admin = await adminToken();
     const bad = await app.request(`/v1/admin/series/${S}/episodes/2/video`, {

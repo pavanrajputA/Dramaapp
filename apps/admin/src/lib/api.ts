@@ -117,6 +117,7 @@ const MESSAGES: Record<string, string> = {
   TOO_LARGE: 'The file is larger than 1 GB.',
   NOT_A_VIDEO: 'That file is not a video.',
   EMPTY: 'The file is empty.',
+  DISK_FULL: 'Server storage is full. Delete old episodes or use smaller files.',
   CANCELLED: 'Upload cancelled.',
   NETWORK: "Can't reach the server. Check your connection and try again.",
   SERVER_ERROR: 'Server error. Please try again.',

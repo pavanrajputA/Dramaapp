@@ -13,7 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -28,6 +28,15 @@ export const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES) || 1024 ** 
 const TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 
 export class UploadTooLarge extends Error {}
+/** The disk (Railway volume) has no room left for the file. */
+export class DiskFull extends Error {}
+
+/** Free and total bytes on the disk that holds UPLOAD_DIR. */
+export async function storageSpace() {
+  await mkdir(UPLOAD_DIR, { recursive: true });
+  const s = await statfs(UPLOAD_DIR);
+  return { freeBytes: s.bavail * s.bsize, totalBytes: s.blocks * s.bsize };
+}
 
 /** Base URL clients should use for /media links (Railway sits behind an https proxy). */
 export function publicBaseUrl(c: Context) {
@@ -61,6 +70,7 @@ export async function storeEpisodeVideo(body: ReadableStream<Uint8Array>, series
     await rename(tmp, abs);
   } catch (e) {
     await rm(tmp, { force: true });
+    if ((e as NodeJS.ErrnoException)?.code === 'ENOSPC') throw new DiskFull();
     throw e;
   }
   return { rel, bytes };

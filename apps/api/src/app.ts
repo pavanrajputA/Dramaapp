@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { checkAdminPassword, hashOtp, optionalUser, requireAdmin, requireUser, signToken, type AppEnv } from './auth.js';
 import { sql, type Tx } from './db.js';
-import { MAX_UPLOAD_BYTES, UploadTooLarge, mediaRoutes, publicBaseUrl, removeStoredFile, storeEpisodeVideo } from './media.js';
+import { DiskFull, MAX_UPLOAD_BYTES, UploadTooLarge, mediaRoutes, publicBaseUrl, removeStoredFile, storageSpace, storeEpisodeVideo } from './media.js';
 import * as wallet from './wallet.js';
 
 export const app = new Hono<AppEnv>();
@@ -19,6 +19,7 @@ app.route('/media', mediaRoutes);
 app.onError((err, c) => {
   if (err instanceof wallet.MoneyError) return c.json({ error: err.code }, err.status);
   if (err instanceof UploadTooLarge) return c.json({ error: 'TOO_LARGE' }, 413);
+  if (err instanceof DiskFull) return c.json({ error: 'DISK_FULL' }, 507);
   if (err instanceof z.ZodError) return c.json({ error: 'BAD_REQUEST', issues: err.issues }, 400);
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
   console.error(err);
@@ -303,6 +304,7 @@ admin.put('/series/:id/episodes/:n/video', async (c) => {
     stored = await storeEpisodeVideo(c.req.raw.body, id, n, type);
   } catch (e) {
     if (e instanceof UploadTooLarge) return c.json({ error: 'TOO_LARGE' }, 413);
+    if (e instanceof DiskFull) return c.json({ error: 'DISK_FULL' }, 507);
     if (e instanceof Error && e.message === 'EMPTY') return c.json({ error: 'EMPTY' }, 400);
     throw e;
   }
@@ -337,6 +339,9 @@ admin.delete('/series/:id/episodes/:n', async (c) => {
   await sql`insert into admin_audit (actor, action, target) values (${c.get('adminEmail')}, 'delete_episode', ${epId})`;
   return c.json({ ok: true });
 });
+
+/** Space left for episode videos (the Railway volume is small on the current plan). */
+admin.get('/storage', async (c) => c.json({ ...(await storageSpace()), maxUploadBytes: MAX_UPLOAD_BYTES }));
 
 admin.get('/users', async (c) => {
   const q = (c.req.query('q') ?? '').replace(/\s/g, '');

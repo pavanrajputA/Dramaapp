@@ -5,7 +5,7 @@
  * one at a time with progress → table with Play / Delete. Files are stored by the API server.
  */
 import { useEffect, useRef, useState } from 'react';
-import { api, errorText, formatLength, uploadEpisodeVideo, type EpisodeRow, type UploadHandle } from '@/lib/api';
+import { api, errorText, formatLength, uploadEpisodeVideo, useApi, type EpisodeRow, type UploadHandle } from '@/lib/api';
 import { btnPrimary, btnSecondary, Card, MuxBadge, Notice, td, th } from './ui';
 
 type Item = {
@@ -61,6 +61,10 @@ export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, 
   const current = useRef<UploadHandle | null>(null);
   const stop = useRef(false);
 
+  // Free space on the server (the Railway volume is small for now), refreshed after every change.
+  const storage = useApi<{ freeBytes: number; totalBytes: number }>('/admin/storage');
+  const refreshStorage = storage.reload;
+
   const byNumber = new Map(episodes.map((e) => [e.number, e]));
   const ready = episodes.filter((e) => e.mux_status === 'ready').length;
 
@@ -101,6 +105,11 @@ export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, 
     const queue = items.filter((i) => i.state === 'review' || i.state === 'failed' || i.state === 'waiting');
     const nums = queue.map((i) => i.n);
     if (new Set(nums).size !== nums.length) return setMsg({ tone: 'error', text: 'Two files have the same episode number. Fix the numbers first.' });
+    const need = queue.reduce((sum, i) => sum + i.file.size, 0);
+    const free = storage.data?.freeBytes;
+    if (free != null && need > free) {
+      return setMsg({ tone: 'error', text: `Not enough space on the server: these videos need ${mb(need)}, only ${mb(free)} is free. Remove some files or use smaller ones.` });
+    }
     setMsg(null);
     setRunning(true);
     const sid = seriesId ?? (await ensureSeries());
@@ -128,6 +137,7 @@ export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, 
     }
     current.current = null;
     setRunning(false);
+    refreshStorage();
     if (stop.current) setMsg({ tone: 'muted', text: `Stopped. ${ok} uploaded.` });
     else setMsg(failed ? { tone: 'error', text: `${ok} uploaded, ${failed} failed – use Retry.` } : { tone: 'ok', text: `${ok} video${ok === 1 ? '' : 's'} uploaded.` });
   };
@@ -148,6 +158,7 @@ export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, 
       await api(`/admin/series/${encodeURIComponent(seriesId)}/episodes/${e.number}`, { method: 'DELETE' });
       setMsg({ tone: 'ok', text: `Episode ${e.number} deleted.` });
       onChanged();
+      refreshStorage();
     } catch (err) {
       setMsg({ tone: 'error', text: errorText(err) });
     }
@@ -159,7 +170,11 @@ export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, 
   return (
     <Card
       title={<>Episodes <span className="font-medium text-muted">· {episodes.length} files · {ready} ready</span></>}
-      aside={<span className="text-sm text-muted">Videos are stored on the server</span>}
+      aside={
+        <span className="text-sm text-muted">
+          {storage.data ? `Server space: ${mb(storage.data.freeBytes)} free of ${mb(storage.data.totalBytes)}` : 'Videos are stored on the server'}
+        </span>
+      }
     >
       <>
         <div
