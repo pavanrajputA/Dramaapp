@@ -18,7 +18,7 @@ export function Logo() {
 
 export function Header({ search = true }: { search?: boolean }) {
   const { t, lang } = useT();
-  const { balance, user, offline } = useWeb();
+  const { balance, user, offline, ready } = useWeb();
   const router = useRouter();
   const [q, setQ] = useState('');
 
@@ -64,7 +64,8 @@ export function Header({ search = true }: { search?: boolean }) {
           </button>
           <span className="flex h-11 items-center gap-2 rounded-full border border-line bg-surface px-4 text-[17px] font-bold">
             <CoinDot />
-            {t.nav.coins(balance)}
+            {/* Show a placeholder until the server balance arrives, never a misleading "0 coins". */}
+            {ready ? t.nav.coins(balance) : <span aria-label="…">…</span>}
           </span>
           {user ? (
             <button type="button" onClick={() => actions.signOut()} className="flex h-11 items-center gap-2 rounded-full bg-surface-2 px-4 font-bold" title={t.nav.signOut}>
