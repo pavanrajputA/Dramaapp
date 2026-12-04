@@ -188,3 +188,68 @@ describe('admin', () => {
     expect((await call('/admin/series', { token: t })).status).toBe(401);
   });
 });
+
+describe('episode video upload', () => {
+  const adminToken = async () => (await call('/admin/login', { body: { email: 'admin@test.dev', password: 'pw' } })).json.token as string;
+  const bytes = new Uint8Array(4096).map((_, i) => i % 251);
+
+  it('uploads a video, serves it with ranges, and deletes it', async () => {
+    const admin = await adminToken();
+    const id = (await call('/admin/series', { token: admin, body: { title_en: `Upload ${Date.now()}`, title_hi: 'अपलोड' } })).json.series.id as string;
+
+    const put = (token?: string) =>
+      app.request(`/v1/admin/series/${id}/episodes/3/video?duration=72&title_en=Ep%203`, {
+        method: 'PUT',
+        headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: bytes,
+      });
+
+    expect((await put()).status).toBe(401);
+    const res = await put(admin);
+    expect(res.status).toBe(201);
+    const ep = ((await res.json()) as any).episode;
+    expect(ep).toMatchObject({ number: 3, duration_sec: 72, title_en: 'Ep 3', mux_status: 'ready' });
+    expect(ep.video_url).toMatch(new RegExp(`/media/${id}/ep3-[0-9a-f]+\\.mp4$`));
+
+    const detail = (await call(`/admin/series/${id}`, { token: admin })).json;
+    expect(detail.episodes.map((e: any) => e.number)).toEqual([3]);
+
+    const path = new URL(ep.video_url).pathname;
+    const full = await app.request(path);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    expect(new Uint8Array(await full.arrayBuffer())).toEqual(bytes);
+
+    const part = await app.request(path, { headers: { range: 'bytes=100-199' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe(`bytes 100-199/${bytes.length}`);
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(bytes.slice(100, 200));
+
+    expect((await app.request('/media/..%2F..%2Fetc%2Fpasswd')).status).toBe(404);
+
+    // Replacing keeps one file and the new URL
+    const again = await put(admin);
+    expect(again.status).toBe(200);
+    const url2 = ((await again.json()) as any).episode.video_url;
+    expect(url2).not.toBe(ep.video_url);
+    expect((await app.request(path)).status).toBe(404);
+
+    expect((await call(`/admin/series/${id}/episodes/3`, { token: admin, method: 'DELETE' })).json.ok).toBe(true);
+    expect((await app.request(new URL(url2).pathname)).status).toBe(404);
+    expect((await call(`/admin/series/${id}`, { token: admin })).json.episodes).toEqual([]);
+  });
+
+  it('refuses non-video bodies and deleting an unlocked episode', async () => {
+    const admin = await adminToken();
+    const bad = await app.request(`/v1/admin/series/${S}/episodes/2/video`, {
+      method: 'PUT', headers: { 'content-type': 'text/plain', authorization: `Bearer ${admin}` }, body: 'hi',
+    });
+    expect(bad.status).toBe(415);
+    const t = await guest();
+    await buy(t, 'coins_100');
+    await call('/me/unlock', { token: t, body: { seriesId: S, episode: 11 } });
+    const del = await call(`/admin/series/${S}/episodes/11`, { token: admin, method: 'DELETE' });
+    expect(del.status).toBe(409);
+    expect(del.json.error).toBe('HAS_UNLOCKS');
+  });
+});

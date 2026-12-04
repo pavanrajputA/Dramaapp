@@ -24,13 +24,13 @@ API address: `NEXT_PUBLIC_API_URL` (put it in `apps/admin/.env.local`, e.g. `htt
 |---|---|
 | `/` | Series list from `GET /v1/admin/series` (status filters, episodes ready / total) |
 | `/series/new` | Creates a draft via `POST /v1/admin/series`, then opens it |
-| `/series/[id]` | Loads `GET /v1/admin/series/:id`; Save draft / Schedule publish / Publish now → `PUT` (status + publish time in IST). Episodes and their Mux status come from the database |
+| `/series/[id]` | Loads `GET /v1/admin/series/:id`; Save draft / Schedule publish / Publish now → `PUT` (status + publish time in IST). Episode videos: choose or drop files → episode number from the file name (ep01.mp4) → upload with progress (`PUT /v1/admin/series/:id/episodes/:n/video`), Play and Delete per episode |
 | `/users` | Search `GET /v1/admin/users?q=` (phone or user ID), open a user (`GET /users/:id`), grant/remove coins with a required reason (`POST /users/:id/adjust`) – each change is a new ledger line, never an edit |
 | `/activity` | Server audit log `GET /v1/admin/audit` (logins, coin changes, series changes) |
 | `/prices` | Coin packs, VIP plans, free-coin rules from `@drama/shared` – **read-only for now** |
 
 ## Still to do
 
-- Mux upload (drop zone is UI only) and poster image upload (placeholder colours for now).
+- Poster image upload (placeholder colours for now). Videos are stored on the API server's disk until Mux is connected.
 - Automatic go-live at the scheduled time (scheduled series stay hidden until "Publish now").
 - Editing prices/packs; multiple admin accounts and 2FA.

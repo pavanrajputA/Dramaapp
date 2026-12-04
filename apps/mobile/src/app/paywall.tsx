@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
-import { CoinDot, IconButton, T } from '@/components/ui';
+import { CoinDot, IconButton, ScreenState, T } from '@/components/ui';
+import { useSeries } from '@/state/useSeries';
 import { COIN_PACKS, ECONOMY } from '@/data/mock';
 import { goToEpisode } from '@/navigation';
 import * as api from '@/services/api';
@@ -14,12 +15,13 @@ import { colors } from '@/theme';
 export default function PaywallSheet() {
   const { id, ep } = useLocalSearchParams<{ id: string; ep: string }>();
   const n = Number(ep);
-  const series = api.getSeriesSync(id);
+  const { series, status, retry } = useSeries(id);
   const { t, L, wallet, setWallet, prefs } = useApp();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<'one' | 'ten' | null>(null);
 
-  if (!series || !wallet) return null;
+  if (status !== 'ready' || !series) return <ScreenState state={status === 'ready' ? 'loading' : status} onRetry={retry} />;
+  if (!wallet) return <ScreenState state="loading" />;
   const price = series.coinPrice;
   const bundle = api.bundlePrice(series);
   const adsLeft = wallet.adsToday < ECONOMY.adsPerDay;

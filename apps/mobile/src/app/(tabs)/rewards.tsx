@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '@/components/Icon';
-import { BalancePill, Button, T } from '@/components/ui';
+import { BalancePill, Button, ScreenState, T } from '@/components/ui';
 import { ECONOMY } from '@/data/mock';
 import * as api from '@/services/api';
 import { useApp } from '@/state/AppState';
@@ -17,7 +17,7 @@ export default function RewardsScreen() {
   const { t, wallet, setWallet, following, prefs } = useApp();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
-  if (!wallet) return null;
+  if (!wallet) return <ScreenState state="loading" />;
 
   const checkedToday = wallet.lastCheckIn === wallet.today;
   const continuing = wallet.lastCheckIn === daysBefore(wallet.today, 1);

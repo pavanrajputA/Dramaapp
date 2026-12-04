@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
 import { bundlePrice, ECONOMY, GENRE_LABELS, type Genre, type Series } from '@drama/shared';
 import {
-  api, errorText, formatLength, fromIst, toIst, useApi,
+  api, errorText, fromIst, toIst, useApi,
   type EpisodeRow, type SeriesInput, type SeriesRow, type SeriesStatus,
 } from '@/lib/api';
-import { btnPrimary, btnSecondary, Card, input, MuxBadge, Notice, PageTitle, StatusBadge, td, th } from './ui';
+import { EpisodeVideos } from './EpisodeVideos';
+import { btnPrimary, btnSecondary, Card, input, Notice, PageTitle, StatusBadge } from './ui';
 
 const ALL_GENRES = Object.keys(GENRE_LABELS) as Genre[];
 // Placeholder poster colours until real artwork is uploaded.
@@ -54,25 +55,35 @@ export function SeriesEditor({ id }: { id: string }) {
       </div>
     );
   }
-  if (!isNew && (loading || !data)) return <p className="text-muted">Loading series…</p>;
+  // Only the first load shows a placeholder; later reloads keep the page (and any upload queue) mounted.
+  if (!isNew && !data) return <p className="text-muted">{loading ? 'Loading series…' : ''}</p>;
 
   // Re-mount the form whenever fresh data arrives from the server.
   return (
+    <div className="flex flex-col gap-5">
     <Form
       key={isNew ? 'new' : JSON.stringify(data!.series)}
       id={isNew ? null : data!.series.id}
       initial={isNew ? BLANK : fromRow(data!.series)}
-      episodes={isNew ? [] : data!.episodes}
       onSaved={reload}
       back={back}
       msg={msg}
       setMsg={setMsg}
     />
+    {/* Outside the re-keyed Form so an upload in progress survives the reload after each file. */}
+    <EpisodeVideos
+      seriesId={isNew ? null : data!.series.id}
+      episodes={isNew ? [] : data!.episodes}
+      freeEpisodes={isNew ? BLANK.free_episodes : data!.series.free_episodes}
+      coinPrice={isNew ? BLANK.coin_price : data!.series.coin_price}
+      onChanged={reload}
+    />
+    </div>
   );
 }
 
-function Form({ id, initial, episodes, onSaved, back, msg, setMsg }: {
-  id: string | null; initial: FormState; episodes: EpisodeRow[]; onSaved: () => void; back: React.ReactNode;
+function Form({ id, initial, onSaved, back, msg, setMsg }: {
+  id: string | null; initial: FormState; onSaved: () => void; back: React.ReactNode;
   msg: Msg | null; setMsg: (m: Msg | null) => void;
 }) {
   const router = useRouter();
@@ -81,7 +92,6 @@ function Form({ id, initial, episodes, onSaved, back, msg, setMsg }: {
   const fid = useId();
   const f = (k: string) => `${fid}-${k}`;
 
-  const ready = episodes.filter((e) => e.mux_status === 'ready').length;
   const bundle = s.coin_price ? bundlePrice({ coinPrice: s.coin_price } as Series) : null;
 
   const save = async (action: 'draft' | 'schedule' | 'live') => {
@@ -234,49 +244,11 @@ function Form({ id, initial, episodes, onSaved, back, msg, setMsg }: {
             Feature on first launch (episode 1 autoplays)
           </label>
           <p className="text-[13px] text-muted">
-            Live series show in the app right away. Scheduled series stay hidden; automatic go-live at the scheduled time is not switched on yet, so use “Publish now” on the day.
+            Live series show in the app right away. Scheduled series stay hidden until the publish date and time (IST), then appear in the app by themselves.
           </p>
         </Card>
       </div>
 
-      <Card
-        title={<>Episodes <span className="font-medium text-muted">· {episodes.length} files · {ready} ready</span></>}
-        aside={<span className="text-sm text-muted">Videos upload to Mux; each turns Ready when transcoding finishes</span>}
-      >
-        <div className="rounded-[14px] border-2 border-dashed border-field bg-[#FAF9FB] p-[22px] text-center text-[15px] text-muted-2">
-          <b className="text-ink">Drop episode MP4s here</b> · named in order (ep01.mp4, ep02.mp4 …)
-          <span className="mt-1 block text-[13px] text-muted">Upload connects to Mux next – not active yet.</span>
-        </div>
-        {episodes.length > 0 ? (
-          <div className="max-h-[480px] overflow-auto">
-            <table className="w-full min-w-[640px] border-collapse text-[15px]">
-              <caption className="sr-only">Episodes and Mux status</caption>
-              <thead className="sticky top-0 bg-card">
-                <tr>
-                  <th scope="col" className={th}>#</th>
-                  <th scope="col" className={th}>Title</th>
-                  <th scope="col" className={th}>Length</th>
-                  <th scope="col" className={th}>Access</th>
-                  <th scope="col" className={th}>Mux status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {episodes.map((e) => (
-                  <tr key={e.id}>
-                    <td className={`${td} font-bold`}>{e.number}</td>
-                    <td className={td}>{e.title_en || <span className="text-muted">—</span>}</td>
-                    <td className={`${td} text-muted-2`}>{formatLength(e.duration_sec)}</td>
-                    <td className={td}>{e.number <= s.free_episodes ? 'Free' : `${s.coin_price || '—'} coins`}</td>
-                    <td className={td}><MuxBadge status={e.mux_status} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted">{id ? 'No episodes yet.' : 'Save the series first, then add episodes.'}</p>
-        )}
-      </Card>
     </div>
   );
 }

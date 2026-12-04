@@ -5,15 +5,20 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { checkAdminPassword, hashOtp, optionalUser, requireAdmin, requireUser, signToken, type AppEnv } from './auth.js';
 import { sql, type Tx } from './db.js';
+import { MAX_UPLOAD_BYTES, UploadTooLarge, mediaRoutes, publicBaseUrl, removeStoredFile, storeEpisodeVideo } from './media.js';
 import * as wallet from './wallet.js';
 
 export const app = new Hono<AppEnv>();
 
 const origins = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-app.use('/v1/*', cors({ origin: origins.length ? origins : '*', allowHeaders: ['Authorization', 'Content-Type'] }));
+app.use('/v1/*', cors({ origin: origins.length ? origins : '*', allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }));
+
+// Uploaded episode videos (see media.ts).
+app.route('/media', mediaRoutes);
 
 app.onError((err, c) => {
   if (err instanceof wallet.MoneyError) return c.json({ error: err.code }, err.status);
+  if (err instanceof UploadTooLarge) return c.json({ error: 'TOO_LARGE' }, 413);
   if (err instanceof z.ZodError) return c.json({ error: 'BAD_REQUEST', issues: err.issues }, 400);
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
   console.error(err);
@@ -271,6 +276,66 @@ admin.put('/series/:id', async (c) => {
   if (!row) return c.json({ error: 'NOT_FOUND' }, 404);
   await sql`insert into admin_audit (actor, action, target, detail) values (${c.get('adminEmail')}, 'update_series', ${id}, ${sql.json(patch)})`;
   return c.json({ series: row });
+});
+
+// ---------- Episode videos ----------
+
+const EpisodeParams = z.object({ id: z.string().min(1).max(100), n: z.coerce.number().int().min(1).max(500) });
+
+/** Upload (or replace) one episode's video. Body = the raw video file, streamed to disk. */
+admin.put('/series/:id/episodes/:n/video', async (c) => {
+  const { id, n } = EpisodeParams.parse(c.req.param());
+  const q = z.object({
+    duration: z.coerce.number().int().min(0).max(36_000).optional(),
+    title_en: z.string().max(120).optional(),
+    title_hi: z.string().max(120).optional(),
+  }).parse(c.req.query());
+  const type = c.req.header('content-type') ?? '';
+  if (!type.startsWith('video/')) return c.json({ error: 'NOT_A_VIDEO' }, 415);
+  const len = Number(c.req.header('content-length') ?? 0);
+  if (len > MAX_UPLOAD_BYTES) return c.json({ error: 'TOO_LARGE' }, 413);
+  const [s] = await sql`select id from series where id = ${id}`;
+  if (!s) return c.json({ error: 'NOT_FOUND' }, 404);
+  if (!c.req.raw.body) return c.json({ error: 'EMPTY' }, 400);
+
+  let stored;
+  try {
+    stored = await storeEpisodeVideo(c.req.raw.body, id, n, type);
+  } catch (e) {
+    if (e instanceof UploadTooLarge) return c.json({ error: 'TOO_LARGE' }, 413);
+    if (e instanceof Error && e.message === 'EMPTY') return c.json({ error: 'EMPTY' }, 400);
+    throw e;
+  }
+  const videoUrl = `${publicBaseUrl(c)}/media/${stored.rel}`;
+  const epId = `${id}-ep${n}`;
+  const [old] = await sql<{ video_url: string | null }[]>`select video_url from episodes where id = ${epId}`;
+  const [ep] = await sql`
+    insert into episodes (id, series_id, number, title_en, title_hi, duration_sec, mux_status, video_url)
+    values (${epId}, ${id}, ${n}, ${q.title_en || `Episode ${n}`}, ${q.title_hi || `एपिसोड ${n}`}, ${q.duration ?? 60}, 'ready', ${videoUrl})
+    on conflict (id) do update set
+      video_url = excluded.video_url, mux_status = 'ready',
+      duration_sec = coalesce(${q.duration ?? null}::int, episodes.duration_sec),
+      title_en = coalesce(nullif(${q.title_en ?? ''}, ''), episodes.title_en),
+      title_hi = coalesce(nullif(${q.title_hi ?? ''}, ''), episodes.title_hi)
+    returning id, number, title_en, title_hi, duration_sec, mux_status, mux_asset_id, video_url`;
+  if (old?.video_url && old.video_url !== videoUrl) await removeStoredFile(old.video_url);
+  await sql`insert into admin_audit (actor, action, target, detail) values (${c.get('adminEmail')}, 'upload_episode', ${epId}, ${sql.json({ bytes: stored.bytes, replaced: !!old })})`;
+  return c.json({ episode: ep }, old ? 200 : 201);
+});
+
+/** Remove an episode (and its stored file). Refused once anyone has unlocked it. */
+admin.delete('/series/:id/episodes/:n', async (c) => {
+  const { id, n } = EpisodeParams.parse(c.req.param());
+  const epId = `${id}-ep${n}`;
+  const [unlocked] = await sql`select 1 from unlocks where episode_id = ${epId} limit 1`;
+  if (unlocked) return c.json({ error: 'HAS_UNLOCKS' }, 409);
+  const [ad] = await sql`select 1 from ad_rewards where episode_id = ${epId} limit 1`;
+  if (ad) return c.json({ error: 'HAS_UNLOCKS' }, 409);
+  const [del] = await sql<{ video_url: string | null }[]>`delete from episodes where id = ${epId} returning video_url`;
+  if (!del) return c.json({ error: 'NOT_FOUND' }, 404);
+  await removeStoredFile(del.video_url);
+  await sql`insert into admin_audit (actor, action, target) values (${c.get('adminEmail')}, 'delete_episode', ${epId})`;
+  return c.json({ ok: true });
 });
 
 admin.get('/users', async (c) => {

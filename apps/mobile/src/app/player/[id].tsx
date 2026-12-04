@@ -4,31 +4,38 @@ import { FlatList, Pressable, Share, StyleSheet, View, type ListViewToken as Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Poster } from '@/components/Poster';
-import { BackButton, Button, RailButton, T } from '@/components/ui';
+import { BackButton, Button, RailButton, ScreenState, T } from '@/components/ui';
 import { VideoSurface } from '@/components/VideoSurface';
 import type { Episode, Series } from '@/data/types';
 import { formatTime, openPaywall } from '@/navigation';
 import * as api from '@/services/api';
 import { useApp } from '@/state/AppState';
+import { useSeries } from '@/state/useSeries';
 import { colors } from '@/theme';
 
 /** Back-to-back player: swipe up/down between episodes of one series. */
 export default function PlayerScreen() {
   const { id, ep } = useLocalSearchParams<{ id: string; ep?: string }>();
-  const series = api.getSeriesSync(id);
+  const { series, status: seriesStatus, retry: retrySeries } = useSeries(id);
   const { wallet, progress } = useApp();
 
   // Episodes come from the API for this viewer: locked ones have no video URL.
   // Re-load after an unlock / VIP so the new video URLs arrive.
   const [episodes, setEpisodes] = useState<api.EpisodeView[]>([]);
+  const [epError, setEpError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const unlockKey = `${wallet?.vipPlan}|${wallet?.unlocked.length}`;
   useEffect(() => {
     let live = true;
-    api.getEpisodes(id).then((e) => live && setEpisodes(e), () => {});
+    setEpError(false);
+    api.getEpisodes(id).then(
+      (e) => live && setEpisodes(e),
+      () => live && setEpError(true),
+    );
     return () => {
       live = false;
     };
-  }, [id, unlockKey]);
+  }, [id, unlockKey, attempt]);
   const count = episodes.length || series?.episodeCount || 1;
   const startIndex = Math.max(0, Math.min(count - 1, Number(ep ?? 1) - 1));
 
@@ -82,11 +89,16 @@ export default function PlayerScreen() {
     if (active < episodes.length - 1) listRef.current?.scrollToIndex({ index: active + 1, animated: true });
   }, [active, episodes.length]);
 
-  if (!series || !wallet) return null;
+  if (seriesStatus !== 'ready' || !series) {
+    return <ScreenState dark state={seriesStatus === 'ready' ? 'loading' : seriesStatus} onRetry={retrySeries} />;
+  }
+  // First load failed (offline): say so with a retry instead of a black screen.
+  if (episodes.length === 0 && epError) return <ScreenState dark state="error" onRetry={() => setAttempt((a) => a + 1)} />;
+  if (!wallet || episodes.length === 0) return <ScreenState dark state="loading" />;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      {height > 0 && episodes.length > 0 && (
+      {height > 0 && (
         <FlatList
           ref={listRef}
           data={episodes}

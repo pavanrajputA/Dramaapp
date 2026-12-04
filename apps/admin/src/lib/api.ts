@@ -113,6 +113,11 @@ const MESSAGES: Record<string, string> = {
   BAD_LOGIN: 'Wrong email or password.',
   BAD_REQUEST: 'Some fields are missing or invalid.',
   NOT_FOUND: 'Not found.',
+  HAS_UNLOCKS: 'Viewers have already unlocked this episode, so it can’t be deleted. Upload a new video to replace it instead.',
+  TOO_LARGE: 'The file is larger than 1 GB.',
+  NOT_A_VIDEO: 'That file is not a video.',
+  EMPTY: 'The file is empty.',
+  CANCELLED: 'Upload cancelled.',
   NETWORK: "Can't reach the server. Check your connection and try again.",
   SERVER_ERROR: 'Server error. Please try again.',
 };
@@ -173,4 +178,48 @@ export function useApi<T>(path: string | null) {
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, reload };
+}
+
+// ---------- Episode video upload ----------
+
+export type UploadHandle = { promise: Promise<EpisodeRow>; cancel: () => void };
+
+/**
+ * PUT the raw file to the API with upload progress (fetch has no upload progress, so XHR).
+ * The API streams it to disk and creates/updates the episode row.
+ */
+export function uploadEpisodeVideo(
+  seriesId: string,
+  n: number,
+  file: File,
+  meta: { duration?: number; title_en?: string },
+  onProgress: (fraction: number) => void,
+): UploadHandle {
+  const xhr = new XMLHttpRequest();
+  const q = new URLSearchParams();
+  if (meta.duration) q.set('duration', String(Math.round(meta.duration)));
+  if (meta.title_en) q.set('title_en', meta.title_en);
+  const promise = new Promise<EpisodeRow>((resolve, reject) => {
+    xhr.open('PUT', `${API_URL}/v1/admin/series/${encodeURIComponent(seriesId)}/episodes/${n}/video?${q}`);
+    const token = session.token();
+    if (token) xhr.setRequestHeader('authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('content-type', file.type || 'video/mp4');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let data: { error?: string; episode?: EpisodeRow } = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && data.episode) return resolve(data.episode);
+      if (xhr.status === 401) {
+        session.clear();
+        window.location.assign('/login');
+      }
+      reject(new ApiError(data.error ?? (xhr.status === 413 ? 'TOO_LARGE' : 'SERVER_ERROR'), xhr.status));
+    };
+    xhr.onerror = () => reject(new ApiError('NETWORK', 0));
+    xhr.onabort = () => reject(new ApiError('CANCELLED', 0));
+    xhr.send(file);
+  });
+  return { promise, cancel: () => xhr.abort() };
 }

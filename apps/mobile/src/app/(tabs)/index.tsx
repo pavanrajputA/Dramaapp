@@ -4,7 +4,7 @@ import { FlatList, Pressable, Share, StyleSheet, View, type ListViewToken as Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Poster } from '@/components/Poster';
-import { BalancePill, Chip, CoinDot, RailButton, T } from '@/components/ui';
+import { BalancePill, Chip, CoinDot, RailButton, ScreenState, T } from '@/components/ui';
 import { VideoSurface } from '@/components/VideoSurface';
 import { ECONOMY } from '@/data/mock';
 import type { FeedItem } from '@/data/types';
@@ -24,7 +24,7 @@ export default function FeedScreen() {
   const [showWelcome, setShowWelcome] = useState(false);
 
   useEffect(() => {
-    api.getFeed().then(setItems);
+    api.getFeed().then(setItems, () => setItems([]));
   }, []);
 
   // Brief #1 + #9: autoplay without sign-up and grant the welcome bonus once.
@@ -69,7 +69,8 @@ export default function FeedScreen() {
 
   return (
     <View testID="feed-root" style={{ flex: 1, backgroundColor: colors.bg }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      {height > 0 && (
+      {items.length === 0 && <ScreenState state="loading" />}
+      {height > 0 && items.length > 0 && (
         <FlatList
           ref={listRef}
           data={items}

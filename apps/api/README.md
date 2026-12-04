@@ -45,6 +45,14 @@ Migrations in `migrations/*.sql` run automatically on every start (each file onc
 | Admin | `POST /v1/admin/login` | single account from env for now |
 | | `GET /v1/admin/series`, `PUT /series/:id`, `GET /users?q=`, `GET /users/:id`, `POST /users/:id/adjust`, `GET /audit` | every change is audited |
 
+## Episode videos (until Mux)
+
+- `PUT /v1/admin/series/:id/episodes/:n/video?duration=&title_en=` – raw video body (Content-Type `video/*`, max 1 GB), streamed to `UPLOAD_DIR`; creates/updates the episode and sets `video_url`. Replacing deletes the old file.
+- `DELETE /v1/admin/series/:id/episodes/:n` – refused with `409 HAS_UNLOCKS` once anyone unlocked it.
+- `GET /media/<series>/<file>` – public, HTTP Range (206) for iOS/Android players.
+- Env: `UPLOAD_DIR` (default `apps/api/uploads`), `PUBLIC_API_URL` (optional; otherwise taken from the request / `x-forwarded-*`).
+- **Railway: attach a Volume to the api service and set `UPLOAD_DIR` to its mount path (e.g. `/data/uploads`).** Without a volume every uploaded video is wiped on the next deploy.
+
 ## Money rules enforced by the database
 
 - `coin_ledger` is append-only (trigger blocks UPDATE/DELETE); balance = `SUM(delta)`.
@@ -54,4 +62,4 @@ Migrations in `migrations/*.sql` run automatically on every start (each file onc
 
 ## Still to do
 
-SMS provider for OTP (MSG91/Twilio + DLT), Apple/Google sign-in, RevenueCat + Stripe webhooks, ad-network S2S signature check, Mux upload + signed playback, admin users with 2FA.
+SMS provider for OTP (MSG91/Twilio + DLT), Apple/Google sign-in, RevenueCat + Stripe webhooks, ad-network S2S signature check, Mux (or other video hosting) + signed playback for locked episodes, admin users with 2FA.

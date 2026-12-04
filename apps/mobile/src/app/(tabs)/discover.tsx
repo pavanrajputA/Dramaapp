@@ -4,7 +4,7 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Poster } from '@/components/Poster';
-import { Chip, T } from '@/components/ui';
+import { Chip, ScreenState, T } from '@/components/ui';
 import type { Genre, Series } from '@/data/types';
 import { formatTime } from '@/navigation';
 import * as api from '@/services/api';
@@ -38,6 +38,8 @@ export default function DiscoverScreen() {
   const lastSeries = last ? api.getSeriesSync(last.seriesId) : undefined;
 
   const openSeries = (s: Series) => router.push({ pathname: '/series/[id]', params: { id: s.id } });
+
+  if (all.length === 0) return <ScreenState state="loading" />;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 24, gap: 22 }} keyboardShouldPersistTaps="handled">

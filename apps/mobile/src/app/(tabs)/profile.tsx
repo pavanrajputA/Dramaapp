@@ -3,7 +3,7 @@ import React from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
-import { Button, CoinDot, T } from '@/components/ui';
+import { Button, CoinDot, ScreenState, T } from '@/components/ui';
 import * as api from '@/services/api';
 import { useApp } from '@/state/AppState';
 import { colors } from '@/theme';
@@ -12,7 +12,7 @@ import { colors } from '@/theme';
 export default function ProfileScreen() {
   const { t, prefs, setLang, setLargeText, wallet, user, setWallet, setUser, reload, resetFlags } = useApp();
   const insets = useSafeAreaInsets();
-  if (!wallet) return null;
+  if (!wallet) return <ScreenState state="loading" />;
 
   const renews = wallet.vipRenewsAt
     ? new Date(wallet.vipRenewsAt).toLocaleDateString(prefs.lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', year: 'numeric' })

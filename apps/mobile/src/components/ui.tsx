@@ -175,3 +175,29 @@ const styles = StyleSheet.create({
   chip: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14 },
   card: { backgroundColor: colors.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: colors.line },
 });
+
+/**
+ * Full-screen loading / error state, so a screen never shows a blank or black page while
+ * data comes from the server. `dark` = on black (player), otherwise the app background.
+ */
+export function ScreenState({ state, onRetry, message, dark }: {
+  state: 'loading' | 'error' | 'missing';
+  onRetry?: () => void;
+  message?: string;
+  dark?: boolean;
+}) {
+  const { t } = useApp();
+  const text = message ?? (state === 'missing' ? t.common.notFound : t.common.error);
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32, backgroundColor: dark ? '#000' : colors.bg }} accessibilityLiveRegion="polite">
+      {state === 'loading' ? (
+        <ActivityIndicator size="large" color={colors.cta} accessibilityLabel={t.common.loading} />
+      ) : (
+        <>
+          <T center>{text}</T>
+          {onRetry && <Button label={t.common.retry} onPress={onRetry} style={{ alignSelf: 'stretch' }} />}
+        </>
+      )}
+    </View>
+  );
+}

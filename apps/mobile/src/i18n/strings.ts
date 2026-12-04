@@ -3,7 +3,7 @@ const en = {
   nav: { feed: 'For You', discover: 'Discover', rewards: 'Rewards', me: 'Me' },
   common: {
     back: 'Back', close: 'Close', coins: 'coins', episode: 'Episode', episodes: 'Episodes', follow: 'Follow', following: 'Following',
-    share: 'Share', price: '[₹ price]', perWeek: '[₹ price] / week', perMonth: '[₹ price] / month', retry: 'Try again',
+    share: 'Share', price: '[₹ price]', perWeek: '[₹ price] / week', perMonth: '[₹ price] / month', retry: 'Try again', loading: 'Loading', notFound: 'This series is not available right now.',
     error: 'Something went wrong. Please try again.', firstFree: (n: number) => `first ${n} free`,
     balanceAria: (n: number) => `Coin balance ${n}, buy coins`,
   },
@@ -100,7 +100,7 @@ const hi: Strings = {
   nav: { feed: 'आपके लिए', discover: 'खोजें', rewards: 'इनाम', me: 'मेरा खाता' },
   common: {
     back: 'वापस', close: 'बंद करें', coins: 'कॉइन', episode: 'एपिसोड', episodes: 'एपिसोड', follow: 'फ़ॉलो', following: 'फ़ॉलो किया',
-    share: 'शेयर', price: '[₹ कीमत]', perWeek: '[₹ कीमत] / हफ़्ता', perMonth: '[₹ कीमत] / महीना', retry: 'फिर कोशिश करें',
+    share: 'शेयर', price: '[₹ कीमत]', perWeek: '[₹ कीमत] / हफ़्ता', perMonth: '[₹ कीमत] / महीना', retry: 'फिर कोशिश करें', loading: 'लोड हो रहा है', notFound: 'यह सीरीज़ अभी उपलब्ध नहीं है।',
     error: 'कुछ गड़बड़ हो गई। कृपया फिर कोशिश करें।', firstFree: (n) => `पहले ${n} मुफ़्त`,
     balanceAria: (n) => `${n} कॉइन, कॉइन खरीदें`,
   },

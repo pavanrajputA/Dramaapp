@@ -5,7 +5,8 @@ import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { Poster } from '@/components/Poster';
-import { BackButton, Button, Chip, T } from '@/components/ui';
+import { BackButton, Button, Chip, ScreenState, T } from '@/components/ui';
+import { useSeries } from '@/state/useSeries';
 import * as api from '@/services/api';
 import { useApp } from '@/state/AppState';
 import { colors } from '@/theme';
@@ -14,7 +15,7 @@ const PAGE = 20;
 
 export default function SeriesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const series = api.getSeriesSync(id);
+  const { series, status, retry } = useSeries(id);
   const { t, L, wallet, progress, following, setFollowing } = useApp();
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
@@ -24,7 +25,8 @@ export default function SeriesScreen() {
   const current = p?.episode ?? 0;
   const [page, setPage] = useState(Math.max(0, Math.floor((Math.max(current, 1) - 1) / PAGE)));
 
-  if (!series || !wallet) return null;
+  if (status !== 'ready' || !series) return <ScreenState state={status === 'ready' ? 'loading' : status} onRetry={retry} />;
+  if (!wallet) return <ScreenState state="loading" />;
   const isFollowing = following.includes(series.id);
   const pages = Math.ceil(series.episodeCount / PAGE);
   const from = page * PAGE + 1;
