@@ -44,8 +44,10 @@ function readDuration(file: File): Promise<number | null> {
   });
 }
 
-export function EpisodeVideos({ seriesId, episodes, freeEpisodes, coinPrice, onChanged }: {
+export function EpisodeVideos({ seriesId, ensureSeries, episodes, freeEpisodes, coinPrice, onChanged }: {
   seriesId: string | null;
+  /** Saves a new series as a draft; resolves to its id, or null if it couldn't be saved. */
+  ensureSeries: () => Promise<string | null>;
   episodes: EpisodeRow[];
   freeEpisodes: number;
   coinPrice: number;
@@ -96,19 +98,23 @@ export function EpisodeVideos({ seriesId, episodes, freeEpisodes, coinPrice, onC
   const patch = (key: string, p: Partial<Item>) => setItems((prev) => prev.map((i) => (i.key === key ? { ...i, ...p } : i)));
 
   const uploadAll = async () => {
-    if (!seriesId) return;
     const queue = items.filter((i) => i.state === 'review' || i.state === 'failed' || i.state === 'waiting');
     const nums = queue.map((i) => i.n);
     if (new Set(nums).size !== nums.length) return setMsg({ tone: 'error', text: 'Two files have the same episode number. Fix the numbers first.' });
     setMsg(null);
     setRunning(true);
+    const sid = seriesId ?? (await ensureSeries());
+    if (!sid) {
+      setRunning(false);
+      return setMsg({ tone: 'error', text: 'The series isn’t saved yet – fix what the message at the top asks for, then upload again.' });
+    }
     stop.current = false;
     queue.forEach((i) => patch(i.key, { state: 'waiting', progress: 0, error: undefined }));
     let ok = 0, failed = 0;
     for (const it of queue) {
       if (stop.current) break;
       patch(it.key, { state: 'uploading', progress: 0 });
-      const h = uploadEpisodeVideo(seriesId, it.n, it.file, { duration: it.duration ?? undefined }, (f) => patch(it.key, { progress: f }));
+      const h = uploadEpisodeVideo(sid, it.n, it.file, { duration: it.duration ?? undefined }, (f) => patch(it.key, { progress: f }));
       current.current = h;
       try {
         await h.promise;
@@ -148,156 +154,154 @@ export function EpisodeVideos({ seriesId, episodes, freeEpisodes, coinPrice, onC
   };
 
   const pending = items.filter((i) => i.state !== 'done');
-  const canUpload = !!seriesId && !running && pending.length > 0;
+  const canUpload = !running && pending.length > 0;
 
   return (
     <Card
       title={<>Episodes <span className="font-medium text-muted">· {episodes.length} files · {ready} ready</span></>}
       aside={<span className="text-sm text-muted">Videos are stored on the server</span>}
     >
-      {!seriesId ? (
-        <p className="text-sm text-muted">Save the series first, then add episodes.</p>
-      ) : (
-        <>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
+      <>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (!running) void addFiles(e.dataTransfer.files);
+          }}
+          className={`flex flex-col items-center gap-3 rounded-[14px] border-2 border-dashed p-[22px] text-center text-[15px] text-muted-2 ${dragOver ? 'border-accent bg-[#FBEFF4]' : 'border-field bg-[#FAF9FB]'}`}
+        >
+          <p>
+            <b className="text-ink">Drop episode videos here</b> · name them in order (ep01.mp4, ep02.mp4 …) and the episode numbers fill in by themselves
+          </p>
+          <input
+            ref={fileInput}
+            id="episode-files"
+            type="file"
+            accept="video/*"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              if (e.target.files) void addFiles(e.target.files);
+              e.target.value = '';
             }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              if (!running) void addFiles(e.dataTransfer.files);
-            }}
-            className={`flex flex-col items-center gap-3 rounded-[14px] border-2 border-dashed p-[22px] text-center text-[15px] text-muted-2 ${dragOver ? 'border-accent bg-[#FBEFF4]' : 'border-field bg-[#FAF9FB]'}`}
-          >
-            <p>
-              <b className="text-ink">Drop episode videos here</b> · name them in order (ep01.mp4, ep02.mp4 …) and the episode numbers fill in by themselves
-            </p>
-            <input
-              ref={fileInput}
-              id="episode-files"
-              type="file"
-              accept="video/*"
-              multiple
-              className="sr-only"
-              onChange={(e) => {
-                if (e.target.files) void addFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            <button type="button" className={btnSecondary} disabled={running} onClick={() => fileInput.current?.click()}>
-              Choose videos
-            </button>
-            <span className="text-[13px] text-muted">MP4 recommended · up to 1 GB each</span>
-          </div>
+          />
+          <button type="button" className={btnSecondary} disabled={running} onClick={() => fileInput.current?.click()}>
+            Choose videos
+          </button>
+          <span className="text-[13px] text-muted">
+            MP4 recommended · up to 1 GB each{!seriesId && ' · uploading saves this series as a draft first (titles needed)'}
+          </span>
+        </div>
 
-          {items.length > 0 && (
-            <div className="flex flex-col gap-3">
-              <ul className="flex flex-col gap-2" aria-label="Videos to upload">
-                {items.map((it) => {
-                  const existing = byNumber.get(it.n);
-                  return (
-                    <li key={it.key} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white p-3">
-                      <div className="min-w-[200px] flex-1">
-                        <p className="truncate font-semibold" title={it.file.name}>{it.file.name}</p>
-                        <p className="text-[13px] text-muted">
-                          {mb(it.file.size)} · {it.duration != null ? formatLength(it.duration) : 'reading length…'}
-                          {existing?.video_url && it.state === 'review' && <span className="ml-1 font-semibold text-[#7A4A00]">· replaces the current video of episode {it.n}</span>}
-                        </p>
-                      </div>
-                      <label className="flex items-center gap-2 text-sm font-semibold">
-                        Episode
-                        <input
-                          type="number"
-                          min={1}
-                          max={500}
-                          value={it.n}
-                          disabled={it.state !== 'review' && it.state !== 'failed'}
-                          onChange={(e) => patch(it.key, { n: Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
-                          className="h-11 w-20 rounded-[10px] border border-field px-2 text-center"
-                        />
-                      </label>
-                      <div className="flex min-w-[170px] flex-col gap-1">
-                        <span className={`text-sm font-semibold ${it.state === 'failed' ? 'text-[#9E1F2F]' : it.state === 'done' ? 'text-[#11613A]' : 'text-muted-2'}`} aria-live="polite">
-                          {it.state === 'review' && 'Ready to upload'}
-                          {it.state === 'waiting' && 'Waiting'}
-                          {it.state === 'uploading' && `Uploading ${Math.round(it.progress * 100)}%`}
-                          {it.state === 'done' && 'Done'}
-                          {it.state === 'failed' && `Failed · ${it.error ?? ''}`}
+        {items.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <ul className="flex flex-col gap-2" aria-label="Videos to upload">
+              {items.map((it) => {
+                const existing = byNumber.get(it.n);
+                return (
+                  <li key={it.key} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white p-3">
+                    <div className="min-w-[200px] flex-1">
+                      <p className="truncate font-semibold" title={it.file.name}>{it.file.name}</p>
+                      <p className="text-[13px] text-muted">
+                        {mb(it.file.size)} · {it.duration != null ? formatLength(it.duration) : 'reading length…'}
+                        {existing?.video_url && it.state === 'review' && <span className="ml-1 font-semibold text-[#7A4A00]">· replaces the current video of episode {it.n}</span>}
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm font-semibold">
+                      Episode
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        value={it.n}
+                        disabled={it.state !== 'review' && it.state !== 'failed'}
+                        onChange={(e) => patch(it.key, { n: Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
+                        className="h-11 w-20 rounded-[10px] border border-field px-2 text-center"
+                      />
+                    </label>
+                    <div className="flex min-w-[170px] flex-col gap-1">
+                      <span className={`text-sm font-semibold ${it.state === 'failed' ? 'text-[#9E1F2F]' : it.state === 'done' ? 'text-[#11613A]' : 'text-muted-2'}`} aria-live="polite">
+                        {it.state === 'review' && 'Ready to upload'}
+                        {it.state === 'waiting' && 'Waiting'}
+                        {it.state === 'uploading' && `Uploading ${Math.round(it.progress * 100)}%`}
+                        {it.state === 'done' && 'Done'}
+                        {it.state === 'failed' && `Failed · ${it.error ?? ''}`}
+                      </span>
+                      {(it.state === 'uploading' || it.state === 'done') && (
+                        <span className="h-1.5 rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(it.progress * 100)}>
+                          <span className={`block h-1.5 rounded-full ${it.state === 'done' ? 'bg-[#11613A]' : 'bg-accent'}`} style={{ width: `${Math.round(it.progress * 100)}%` }} />
                         </span>
-                        {(it.state === 'uploading' || it.state === 'done') && (
-                          <span className="h-1.5 rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(it.progress * 100)}>
-                            <span className={`block h-1.5 rounded-full ${it.state === 'done' ? 'bg-[#11613A]' : 'bg-accent'}`} style={{ width: `${Math.round(it.progress * 100)}%` }} />
-                          </span>
-                        )}
-                      </div>
-                      {it.state === 'failed' && (
-                        <button type="button" className={btnSecondary} onClick={() => retry(it.key)}>Retry</button>
                       )}
-                      {(it.state === 'review' || it.state === 'failed' || it.state === 'done') && !running && (
-                        <button type="button" className="h-11 rounded-[10px] px-3 text-sm font-semibold text-muted hover:text-ink" onClick={() => setItems((p) => p.filter((x) => x.key !== it.key))}>
-                          {it.state === 'done' ? 'Clear' : 'Remove'}
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="flex flex-wrap gap-2.5">
-                <button type="button" className={btnPrimary} disabled={!canUpload} onClick={() => void uploadAll()}>
-                  {running ? 'Uploading…' : `Upload ${pending.length} video${pending.length === 1 ? '' : 's'}`}
-                </button>
-                {running && <button type="button" className={btnSecondary} onClick={cancel}>Cancel</button>}
-              </div>
+                    </div>
+                    {it.state === 'failed' && (
+                      <button type="button" className={btnSecondary} onClick={() => retry(it.key)}>Retry</button>
+                    )}
+                    {(it.state === 'review' || it.state === 'failed' || it.state === 'done') && !running && (
+                      <button type="button" className="h-11 rounded-[10px] px-3 text-sm font-semibold text-muted hover:text-ink" onClick={() => setItems((p) => p.filter((x) => x.key !== it.key))}>
+                        {it.state === 'done' ? 'Clear' : 'Remove'}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap gap-2.5">
+              <button type="button" className={btnPrimary} disabled={!canUpload} onClick={() => void uploadAll()}>
+                {running ? 'Uploading…' : `${seriesId ? '' : 'Save draft & '}Upload ${pending.length} video${pending.length === 1 ? '' : 's'}`}
+              </button>
+              {running && <button type="button" className={btnSecondary} onClick={cancel}>Cancel</button>}
             </div>
-          )}
+          </div>
+        )}
 
-          {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-          {episodes.length > 0 ? (
-            <div className="max-h-[480px] overflow-auto">
-              <table className="w-full min-w-[720px] border-collapse text-[15px]">
-                <caption className="sr-only">Episodes</caption>
-                <thead className="sticky top-0 bg-card">
-                  <tr>
-                    <th scope="col" className={th}>#</th>
-                    <th scope="col" className={th}>Title</th>
-                    <th scope="col" className={th}>Length</th>
-                    <th scope="col" className={th}>Access</th>
-                    <th scope="col" className={th}>Status</th>
-                    <th scope="col" className={th}><span className="sr-only">Actions</span></th>
+        {episodes.length > 0 ? (
+          <div className="max-h-[480px] overflow-auto">
+            <table className="w-full min-w-[720px] border-collapse text-[15px]">
+              <caption className="sr-only">Episodes</caption>
+              <thead className="sticky top-0 bg-card">
+                <tr>
+                  <th scope="col" className={th}>#</th>
+                  <th scope="col" className={th}>Title</th>
+                  <th scope="col" className={th}>Length</th>
+                  <th scope="col" className={th}>Access</th>
+                  <th scope="col" className={th}>Status</th>
+                  <th scope="col" className={th}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {episodes.map((e) => (
+                  <tr key={e.id}>
+                    <td className={`${td} font-bold`}>{e.number}</td>
+                    <td className={td}>{e.title_en || <span className="text-muted">—</span>}</td>
+                    <td className={`${td} text-muted-2`}>{formatLength(e.duration_sec)}</td>
+                    <td className={td}>{e.number <= freeEpisodes ? 'Free' : `${coinPrice || '—'} coins`}</td>
+                    <td className={td}><MuxBadge status={e.mux_status} /></td>
+                    <td className={`${td} whitespace-nowrap text-right`}>
+                      {e.video_url && (
+                        <a href={e.video_url} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center px-2 text-sm font-bold">
+                          Play<span className="sr-only"> episode {e.number}</span>
+                        </a>
+                      )}
+                      <button type="button" onClick={() => void remove(e)} className="inline-flex h-11 items-center px-2 text-sm font-semibold text-[#9E1F2F] hover:underline">
+                        Delete<span className="sr-only"> episode {e.number}</span>
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {episodes.map((e) => (
-                    <tr key={e.id}>
-                      <td className={`${td} font-bold`}>{e.number}</td>
-                      <td className={td}>{e.title_en || <span className="text-muted">—</span>}</td>
-                      <td className={`${td} text-muted-2`}>{formatLength(e.duration_sec)}</td>
-                      <td className={td}>{e.number <= freeEpisodes ? 'Free' : `${coinPrice || '—'} coins`}</td>
-                      <td className={td}><MuxBadge status={e.mux_status} /></td>
-                      <td className={`${td} whitespace-nowrap text-right`}>
-                        {e.video_url && (
-                          <a href={e.video_url} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center px-2 text-sm font-bold">
-                            Play<span className="sr-only"> episode {e.number}</span>
-                          </a>
-                        )}
-                        <button type="button" onClick={() => void remove(e)} className="inline-flex h-11 items-center px-2 text-sm font-semibold text-[#9E1F2F] hover:underline">
-                          Delete<span className="sr-only"> episode {e.number}</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-muted">No episodes yet.</p>
-          )}
-        </>
-      )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No episodes yet.</p>
+        )}
+      </>
     </Card>
   );
 }

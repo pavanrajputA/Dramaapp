@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useId, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useEffect, useId, useRef, useState } from 'react';
 import { bundlePrice, ECONOMY, GENRE_LABELS, type Genre, type Series } from '@drama/shared';
 import {
   api, errorText, fromIst, toIst, useApi,
@@ -33,18 +33,44 @@ const BLANK: FormState = {
 };
 
 type Msg = { tone: 'ok' | 'error' | 'muted'; text: string };
-// Survives the navigation from /series/new to the created series' page.
-let flash: Msg | null = null;
+type SaveFn = (action: 'draft' | 'schedule' | 'live') => Promise<string | null>;
 
 export function SeriesEditor({ id }: { id: string }) {
+  // Creating a series swaps the URL with history.replaceState, so videos picked before saving keep
+  // uploading on the same page. Any other URL change that reuses this page (back/forward, the
+  // "New series" link) re-mounts the editor for the series the URL names, so it never shows stale data.
+  const pathname = usePathname();
+  const [view, setView] = useState({ key: 0, id });
+  const [ownUrl, setOwnUrl] = useState<string | null>(null);
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (pathname !== seenPath) {
+    setSeenPath(pathname);
+    if (pathname !== ownUrl) {
+      setOwnUrl(null);
+      const m = pathname.match(/\/series\/([^/]+)$/);
+      if (m) setView((v) => ({ key: v.key + 1, id: decodeURIComponent(m[1]) }));
+    }
+  }
+  return <Editor key={view.key} id={view.id} onOwnUrl={setOwnUrl} />;
+}
+
+function Editor({ id, onOwnUrl }: { id: string; onOwnUrl: (path: string) => void }) {
   const isNew = id === 'new';
+  // Set once a new series has been saved; this page then behaves like that series' page.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const seriesId = isNew ? createdId : id;
   // Kept here (not in Form) so it survives the Form re-mount after a save reloads the data.
-  const [msg, setMsg] = useState<Msg | null>(() => {
-    const m = flash;
-    flash = null;
-    return m;
-  });
-  const { data, error, loading, reload } = useApi<{ series: SeriesRow; episodes: EpisodeRow[] }>(isNew ? null : `/admin/series/${encodeURIComponent(id)}`);
+  const [msg, setMsg] = useState<Msg | null>(null);
+  const saveRef = useRef<SaveFn | null>(null);
+  const { data, error, loading, reload } = useApi<{ series: SeriesRow; episodes: EpisodeRow[] }>(seriesId ? `/admin/series/${encodeURIComponent(seriesId)}` : null);
+
+  const onCreated = (newId: string, done: Msg) => {
+    setCreatedId(newId);
+    setMsg(done);
+    const path = `/series/${encodeURIComponent(newId)}`;
+    onOwnUrl(path);
+    window.history.replaceState(null, '', path);
+  };
 
   const back = <Link href="/" className="text-sm font-semibold text-accent hover:text-accent-dark">← All series</Link>;
   if (!isNew && error) {
@@ -62,31 +88,34 @@ export function SeriesEditor({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-5">
     <Form
-      key={isNew ? 'new' : JSON.stringify(data!.series)}
-      id={isNew ? null : data!.series.id}
-      initial={isNew ? BLANK : fromRow(data!.series)}
+      key={data ? JSON.stringify(data.series) : 'new'}
+      id={seriesId}
+      initial={data ? fromRow(data.series) : BLANK}
       onSaved={reload}
+      onCreated={onCreated}
+      saveRef={saveRef}
       back={back}
       msg={msg}
       setMsg={setMsg}
     />
     {/* Outside the re-keyed Form so an upload in progress survives the reload after each file. */}
     <EpisodeVideos
-      seriesId={isNew ? null : data!.series.id}
-      episodes={isNew ? [] : data!.episodes}
-      freeEpisodes={isNew ? BLANK.free_episodes : data!.series.free_episodes}
-      coinPrice={isNew ? BLANK.coin_price : data!.series.coin_price}
+      seriesId={seriesId}
+      ensureSeries={() => saveRef.current?.('draft') ?? Promise.resolve(null)}
+      episodes={data?.episodes ?? []}
+      freeEpisodes={data?.series.free_episodes ?? BLANK.free_episodes}
+      coinPrice={data?.series.coin_price ?? BLANK.coin_price}
       onChanged={reload}
     />
     </div>
   );
 }
 
-function Form({ id, initial, onSaved, back, msg, setMsg }: {
-  id: string | null; initial: FormState; onSaved: () => void; back: React.ReactNode;
+function Form({ id, initial, onSaved, onCreated, saveRef, back, msg, setMsg }: {
+  id: string | null; initial: FormState; onSaved: () => void; onCreated: (id: string, done: Msg) => void;
+  saveRef: React.RefObject<SaveFn | null>; back: React.ReactNode;
   msg: Msg | null; setMsg: (m: Msg | null) => void;
 }) {
-  const router = useRouter();
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
   const fid = useId();
@@ -94,7 +123,8 @@ function Form({ id, initial, onSaved, back, msg, setMsg }: {
 
   const bundle = s.coin_price ? bundlePrice({ coinPrice: s.coin_price } as Series) : null;
 
-  const save = async (action: 'draft' | 'schedule' | 'live') => {
+  /** Saves the form; resolves to the series id, or null when it wasn't saved (the reason is shown). */
+  const save: SaveFn = async (action) => {
     const missing = [
       !s.title_en.trim() && 'English title',
       !s.title_hi.trim() && 'Hindi title',
@@ -103,13 +133,13 @@ function Form({ id, initial, onSaved, back, msg, setMsg }: {
     ].filter(Boolean) as string[];
     if (missing.length) {
       setMsg({ tone: 'error', text: `Please add: ${missing.join(', ')}.` });
-      return;
+      return null;
     }
     const status: SeriesStatus = action === 'draft' ? 'draft' : action === 'schedule' ? 'scheduled' : 'live';
     let publish_at: string | null = s.date ? fromIst(s.date, s.time) : null;
     if (action === 'schedule' && publish_at && new Date(publish_at).getTime() < Date.now()) {
       setMsg({ tone: 'error', text: 'The publish time is in the past. Pick a future time or use “Publish now”.' });
-      return;
+      return null;
     }
     // Going live records the publish moment; saving an already-live series keeps its original date.
     if (action === 'live' && (initial.status !== 'live' || !publish_at)) publish_at = new Date().toISOString();
@@ -131,17 +161,24 @@ function Form({ id, initial, onSaved, back, msg, setMsg }: {
         setS((x) => ({ ...x, status }));
         setMsg(done);
         onSaved();
-      } else {
-        const { series } = await api<{ series: SeriesRow }>('/admin/series', { body });
-        flash = { ...done, text: status === 'draft' ? 'Series created as a draft.' : done.text };
-        router.replace(`/series/${series.id}`);
+        return id;
       }
+      const { series } = await api<{ series: SeriesRow }>('/admin/series', { body });
+      setS((x) => ({ ...x, status }));
+      onCreated(series.id, { ...done, text: status === 'draft' ? 'Series created as a draft.' : done.text });
+      return series.id;
     } catch (e) {
       setMsg({ tone: 'error', text: `Not saved: ${errorText(e)}` });
+      return null;
     } finally {
       setBusy(false);
     }
   };
+
+  // The episode uploader saves a brand-new series as a draft before its first upload.
+  useEffect(() => {
+    saveRef.current = save;
+  });
 
   const toggleGenre = (g: Genre) =>
     setS((x) => ({ ...x, genres: x.genres.includes(g) ? x.genres.filter((y) => y !== g) : [...x.genres, g] }));
